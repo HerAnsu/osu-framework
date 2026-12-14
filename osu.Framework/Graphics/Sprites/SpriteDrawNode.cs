@@ -44,13 +44,23 @@ namespace osu.Framework.Graphics.Sprites
             DrawRectangle = Source.DrawRectangle;
             InflationAmount = Source.InflationAmount;
 
-            inflationPercentage = DrawRectangle.Width != 0 && DrawRectangle.Height != 0
+            inflationPercentage = InflationAmount != Vector2.Zero && DrawRectangle.Width != 0 && DrawRectangle.Height != 0
                 ? new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height)
                 : Vector2.Zero;
 
-            TextureCoords = DrawRectangle.RelativeIn(Source.DrawTextureRectangle);
-            if (Texture != null)
-                TextureCoords *= new Vector2(Texture.DisplayWidth, Texture.DisplayHeight);
+            RectangleF drawTextureRect = Source.DrawTextureRectangle;
+            if (DrawRectangle.Width != 0 && DrawRectangle.Height != 0 && DrawRectangle.Equals(drawTextureRect))
+            {
+                TextureCoords = Texture != null
+                    ? new RectangleF(0, 0, Texture.DisplayWidth, Texture.DisplayHeight)
+                    : new RectangleF(0, 0, 1, 1);
+            }
+            else
+            {
+                TextureCoords = DrawRectangle.RelativeIn(drawTextureRect);
+                if (Texture != null)
+                    TextureCoords *= new Vector2(Texture.DisplayWidth, Texture.DisplayHeight);
+            }
 
             hasOpaqueInterior = DrawColourInfo.Colour.MinAlpha == 1
                                 && DrawColourInfo.Blending == BlendingParameters.Mixture

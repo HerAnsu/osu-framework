@@ -7,6 +7,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using osuTK;
 
@@ -149,19 +150,33 @@ namespace osu.Framework.Graphics.Primitives
         /// <filterpriority>3</filterpriority>
         public static bool operator !=(RectangleF left, RectangleF right) => !(left == right);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RectangleF operator *(RectangleF rectangle, float scale) => new RectangleF(rectangle.X * scale, rectangle.Y * scale, rectangle.Width * scale, rectangle.Height * scale);
 
-        public static RectangleF operator /(RectangleF rectangle, float scale) => new RectangleF(rectangle.X / scale, rectangle.Y / scale, rectangle.Width / scale, rectangle.Height / scale);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static RectangleF operator /(RectangleF rectangle, float scale)
+        {
+            float invScale = 1f / scale;
+            return new RectangleF(rectangle.X * invScale, rectangle.Y * invScale, rectangle.Width * invScale, rectangle.Height * invScale);
+        }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RectangleF operator *(RectangleF rectangle, Vector2 scale) => new RectangleF(rectangle.X * scale.X, rectangle.Y * scale.Y, rectangle.Width * scale.X, rectangle.Height * scale.Y);
 
-        public static RectangleF operator /(RectangleF rectangle, Vector2 scale) => new RectangleF(rectangle.X / scale.X, rectangle.Y / scale.Y, rectangle.Width / scale.X, rectangle.Height / scale.Y);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static RectangleF operator /(RectangleF rectangle, Vector2 scale)
+        {
+            float invX = 1f / scale.X;
+            float invY = 1f / scale.Y;
+            return new RectangleF(rectangle.X * invX, rectangle.Y * invY, rectangle.Width * invX, rectangle.Height * invY);
+        }
 
         /// <summary>Determines if the specified point is contained within this <see cref="RectangleF"/> structure.</summary>
         /// <returns>This method returns true if the point defined by x and y is contained within this <see cref="RectangleF"/> structure; otherwise false.</returns>
         /// <param name="y">The y-coordinate of the point to test.</param>
         /// <param name="x">The x-coordinate of the point to test.</param>
         /// <filterpriority>1</filterpriority>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Contains(float x, float y) => X <= x && x < X + Width && Y <= y && y < Y + Height;
 
         /// <summary>Determines if the specified point is contained within this <see cref="RectangleF"/> structure.</summary>
@@ -235,7 +250,8 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         /// <param name="amount">The amount both <see cref="Width"/> and <see cref="Height"/> will be increased in the returned <see cref="RectangleF"/>.</param>
         /// <returns>This method returns a <see cref="RectangleF"/> with both <see cref="Width"/> and <see cref="Height"/> inflated by the given <paramref name="amount"/>.</returns>
-        public RectangleF Inflate(float amount) => Inflate(new Vector2(amount, amount));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public RectangleF Inflate(float amount) => new RectangleF(X - amount, Y - amount, Width + amount * 2f, Height + amount * 2f);
 
         /// <summary>
         /// Gets a <see cref="RectangleF"/> with both <see cref="Width"/> and <see cref="Height"/> increased.
@@ -243,7 +259,8 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         /// <param name="amount">The amount both <see cref="Width"/> and <see cref="Height"/> will be increased in the returned <see cref="RectangleF"/>.</param>
         /// <returns>This method returns a <see cref="RectangleF"/> with both <see cref="Width"/> and <see cref="Height"/> inflated by the given <paramref name="amount"/>.</returns>
-        public RectangleF Inflate(Vector2 amount) => Inflate(new MarginPadding { Left = amount.X, Right = amount.X, Top = amount.Y, Bottom = amount.Y });
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public RectangleF Inflate(Vector2 amount) => new RectangleF(X - amount.X, Y - amount.Y, Width + amount.X * 2f, Height + amount.Y * 2f);
 
         /// <summary>
         /// Gets a <see cref="RectangleF"/> with both <see cref="Width"/> and <see cref="Height"/> increased.
@@ -251,6 +268,7 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         /// <param name="amount">The amount both <see cref="Width"/> and <see cref="Height"/> will be increased in the returned <see cref="RectangleF"/>.</param>
         /// <returns>This method returns a <see cref="RectangleF"/> with both <see cref="Width"/> and <see cref="Height"/> inflated by the given <paramref name="amount"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public RectangleF Inflate(MarginPadding amount) => new RectangleF(
             X - amount.Left,
             Y - amount.Top,
@@ -297,6 +315,7 @@ namespace osu.Framework.Graphics.Primitives
         /// <returns>This method returns true if there is any intersection.</returns>
         /// <param name="rect">The rectangle to test.</param>
         /// <filterpriority>1</filterpriority>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IntersectsWith(RectangleF rect) =>
             rect.X <= X + Width && X <= rect.X + rect.Width && rect.Y <= Y + Height && Y <= rect.Y + rect.Height;
 
@@ -304,6 +323,7 @@ namespace osu.Framework.Graphics.Primitives
         /// <returns>This method returns true if there is any intersection.</returns>
         /// <param name="rect">The rectangle to test.</param>
         /// <filterpriority>1</filterpriority>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IntersectsWith(RectangleI rect) =>
             rect.X <= X + Width && X <= rect.X + rect.Width && rect.Y <= Y + Height && Y <= rect.Y + rect.Height;
 
@@ -334,14 +354,12 @@ namespace osu.Framework.Graphics.Primitives
         /// <filterpriority>1</filterpriority>
         public RectangleF Offset(float x, float y) => new RectangleF(X + x, Y + y, Width, Height);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal float DistanceSquared(Vector2 localSpacePos)
         {
-            Vector2 dist = new Vector2(
-                Math.Max(0.0f, Math.Max(localSpacePos.X - Right, Left - localSpacePos.X)),
-                Math.Max(0.0f, Math.Max(localSpacePos.Y - Bottom, Top - localSpacePos.Y))
-            );
-
-            return dist.LengthSquared;
+            float distX = Math.Max(0.0f, Math.Max(localSpacePos.X - Right, Left - localSpacePos.X));
+            float distY = Math.Max(0.0f, Math.Max(localSpacePos.Y - Bottom, Top - localSpacePos.Y));
+            return distX * distX + distY * distY;
         }
 
         internal float DistanceExponentiated(Vector2 localSpacePos, float exponent)
@@ -358,8 +376,23 @@ namespace osu.Framework.Graphics.Primitives
             return MathF.Pow(distX, exponent) + MathF.Pow(distY, exponent);
         }
 
-        // This could be optimized further in the future, but made for a simple implementation right now.
-        public RectangleI AABB => ((Quad)this).AABB;
+        public RectangleI AABB
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get
+            {
+                float x2 = X + Width;
+                float y2 = Y + Height;
+                float minX = Width >= 0f ? X : x2;
+                float maxX = Width >= 0f ? x2 : X;
+                float minY = Height >= 0f ? Y : y2;
+                float maxY = Height >= 0f ? y2 : Y;
+
+                int left = (int)MathF.Floor(minX);
+                int top = (int)MathF.Floor(minY);
+                return new RectangleI(left, top, (int)MathF.Ceiling(maxX) - left, (int)MathF.Ceiling(maxY) - top);
+            }
+        }
 
         /// <summary>
         /// Constructs a <see cref="RectangleF"/> from left, top, right, and bottom coordinates.
@@ -369,6 +402,7 @@ namespace osu.Framework.Graphics.Primitives
         /// <param name="right">The right coordinate.</param>
         /// <param name="bottom">The bottom coordinate.</param>
         /// <returns>The <see cref="RectangleF"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RectangleF FromLTRB(float left, float top, float right, float bottom) => new RectangleF(left, top, right - left, bottom - top);
 
         /// <summary>
@@ -376,11 +410,12 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         /// <param name="other">The other <see cref="RectangleF"/>.</param>
         /// <returns>The relative coordinate space representation of this <see cref="RectangleF"/> in <paramref name="other"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public RectangleF RelativeIn(RectangleF other)
         {
-            float scaleX = Width / other.Width;
-            float scaleY = Height / other.Height;
-            return new RectangleF((X - other.X) / other.Width, (Y - other.Y) / other.Height, scaleX, scaleY);
+            float invW = 1f / other.Width;
+            float invH = 1f / other.Height;
+            return new RectangleF((X - other.X) * invW, (Y - other.Y) * invH, Width * invW, Height * invH);
         }
 
         /// <summary>

@@ -195,7 +195,10 @@ namespace osu.Framework.Graphics.Sprites
             if (EdgeSmoothness == Vector2.Zero)
                 return Vector2.Zero;
 
-            return DrawInfo.MatrixInverse.ExtractScale().Xy * EdgeSmoothness;
+            var inv = DrawInfo.MatrixInverse;
+            return new Vector2(
+                MathF.Sqrt(inv.Row0.X * inv.Row0.X + inv.Row0.Y * inv.Row0.Y) * EdgeSmoothness.X,
+                MathF.Sqrt(inv.Row1.X * inv.Row1.X + inv.Row1.Y * inv.Row1.Y) * EdgeSmoothness.Y);
         }
 
         protected override Quad ComputeScreenSpaceDrawQuad()
@@ -236,7 +239,10 @@ namespace osu.Framework.Graphics.Sprites
             //
             // return ToScreenSpace(texRect * DrawSize);
 
-            Vector3 scale = DrawInfo.MatrixInverse.ExtractScale();
+            var inv = DrawInfo.MatrixInverse;
+            Vector2 scale = new Vector2(
+                MathF.Sqrt(inv.Row0.X * inv.Row0.X + inv.Row0.Y * inv.Row0.Y),
+                MathF.Sqrt(inv.Row1.X * inv.Row1.X + inv.Row1.Y * inv.Row1.Y));
             RectangleF rectangle = DrawTextureRectangle;
 
             // If the texture wraps or is clamped to its edge in some direction, then the entire
@@ -254,7 +260,7 @@ namespace osu.Framework.Graphics.Sprites
                 rectangle.Height = DrawHeight;
             }
 
-            Vector2 shrinkageAmount = Vector2.ComponentMin(scale.Xy, rectangle.Size / 2);
+            Vector2 shrinkageAmount = Vector2.ComponentMin(scale, rectangle.Size * 0.5f);
 
             return ToScreenSpace(rectangle.Inflate(-shrinkageAmount));
         }
