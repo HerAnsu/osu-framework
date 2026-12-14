@@ -26,25 +26,42 @@ namespace osu.Framework.Graphics.Primitives
         /// <summary>
         /// The length of the line.
         /// </summary>
-        public float Rho => (EndPoint - StartPoint).Length;
+        public float Rho
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => (EndPoint - StartPoint).Length;
+        }
 
         /// <summary>
         /// The direction of the second point from the first.
         /// </summary>
-        public float Theta => MathF.Atan2(EndPoint.Y - StartPoint.Y, EndPoint.X - StartPoint.X);
+        public float Theta
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => MathF.Atan2(EndPoint.Y - StartPoint.Y, EndPoint.X - StartPoint.X);
+        }
 
         /// <summary>
         /// The direction of this <see cref="Line"/>.
         /// </summary>
-        public Vector2 Direction => EndPoint - StartPoint;
+        public Vector2 Direction
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => EndPoint - StartPoint;
+        }
 
         /// <summary>
         /// The normalized direction of this <see cref="Line"/>.
         /// </summary>
-        public Vector2 DirectionNormalized => Direction.Normalized();
+        public Vector2 DirectionNormalized
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => Direction.Normalized();
+        }
 
         public Vector2 OrthogonalDirection
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
                 Vector2 dir = DirectionNormalized;
@@ -123,12 +140,37 @@ namespace osu.Framework.Graphics.Primitives
         /// <summary>
         /// Distance squared from an arbitrary point p to this line.
         /// </summary>
-        public float DistanceSquaredToPoint(Vector2 p) => Vector2Extensions.DistanceSquared(p, ClosestPointTo(p));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float DistanceSquaredToPoint(Vector2 p)
+        {
+            float vx = EndPoint.X - StartPoint.X;
+            float vy = EndPoint.Y - StartPoint.Y;
+            float wx = p.X - StartPoint.X;
+            float wy = p.Y - StartPoint.Y;
+
+            float c1 = wx * vx + wy * vy;
+            if (c1 <= 0f)
+                return wx * wx + wy * wy;
+
+            float c2 = vx * vx + vy * vy;
+            if (c2 <= c1)
+            {
+                float ex = p.X - EndPoint.X;
+                float ey = p.Y - EndPoint.Y;
+                return ex * ex + ey * ey;
+            }
+
+            float b = c1 / c2;
+            float dx = wx - b * vx;
+            float dy = wy - b * vy;
+            return dx * dx + dy * dy;
+        }
 
         /// <summary>
         /// Distance from an arbitrary point to this line.
         /// </summary>
-        public float DistanceToPoint(Vector2 p) => Vector2Extensions.Distance(p, ClosestPointTo(p));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float DistanceToPoint(Vector2 p) => MathF.Sqrt(DistanceSquaredToPoint(p));
 
         /// <summary>
         /// Finds the point closest to the given point on this line.
@@ -136,34 +178,60 @@ namespace osu.Framework.Graphics.Primitives
         /// <remarks>
         /// See http://geometryalgorithms.com/Archive/algorithm_0102/algorithm_0102.htm, near the bottom.
         /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector2 ClosestPointTo(Vector2 p)
         {
             Vector2 v = EndPoint - StartPoint; // Vector from line's p1 to p2
             Vector2 w = p - StartPoint; // Vector from line's p1 to p
 
             // See if p is closer to p1 than to the segment
-            float c1 = Vector2.Dot(w, v);
+            float c1 = w.X * v.X + w.Y * v.Y;
             if (c1 <= 0)
                 return StartPoint;
 
             // See if p is closer to p2 than to the segment
-            float c2 = Vector2.Dot(v, v);
+            float c2 = v.X * v.X + v.Y * v.Y;
             if (c2 <= c1)
                 return EndPoint;
 
             // p is closest to point pB, between p1 and p2
             float b = c1 / c2;
-            Vector2 pB = StartPoint + b * v;
-
-            return pB;
+            return new Vector2(StartPoint.X + b * v.X, StartPoint.Y + b * v.Y);
         }
 
-        public Matrix4 WorldMatrix() => Matrix4.CreateRotationZ(Theta) * Matrix4.CreateTranslation(StartPoint.X, StartPoint.Y, 0);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Matrix4 WorldMatrix() => createMatrixAt(StartPoint);
 
         /// <summary>
         /// It's the end of the world as we know it
         /// </summary>
-        public Matrix4 EndWorldMatrix() => Matrix4.CreateRotationZ(Theta) * Matrix4.CreateTranslation(EndPoint.X, EndPoint.Y, 0);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Matrix4 EndWorldMatrix() => createMatrixAt(EndPoint);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private Matrix4 createMatrixAt(Vector2 translation)
+        {
+            float dx = EndPoint.X - StartPoint.X;
+            float dy = EndPoint.Y - StartPoint.Y;
+            float lenSq = dx * dx + dy * dy;
+
+            float cos = 1f;
+            float sin = 0f;
+
+            if (lenSq > 0f)
+            {
+                float invLen = 1f / MathF.Sqrt(lenSq);
+                cos = dx * invLen;
+                sin = dy * invLen;
+            }
+
+            return new Matrix4(
+                cos, sin, 0f, 0f,
+                -sin, cos, 0f, 0f,
+                0f, 0f, 1f, 0f,
+                translation.X, translation.Y, 0f, 1f
+            );
+        }
 
         public override string ToString() => $"{StartPoint} -> {EndPoint}";
     }

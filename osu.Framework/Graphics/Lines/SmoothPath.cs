@@ -56,13 +56,15 @@ namespace osu.Framework.Graphics.Lines
             var raw = new Image<Rgba32>(textureWidth, 1);
 
             const float aa_portion = 0.02f;
+            const float inv_aa_portion = 1f / aa_portion;
+            float invLastIndex = 1f / (textureWidth - 1);
 
             for (int i = 0; i < textureWidth; i++)
             {
-                float progress = (float)i / (textureWidth - 1);
+                float progress = i * invLastIndex;
 
                 var colour = ColourAt(progress);
-                raw[i, 0] = new Rgba32(colour.R, colour.G, colour.B, colour.A * Math.Min(progress / aa_portion, 1));
+                raw[i, 0] = new Rgba32(colour.R, colour.G, colour.B, colour.A * Math.Min(progress * inv_aa_portion, 1f));
             }
 
             if (Texture?.Width == textureWidth)
