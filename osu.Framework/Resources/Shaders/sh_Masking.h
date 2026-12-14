@@ -49,6 +49,9 @@ highp float distanceFromDrawingRect(mediump vec2 texCoord)
 
 lowp vec4 getBorderColour()
 {
+    if (g_BorderColour[0] == g_BorderColour[1] && g_BorderColour[0] == g_BorderColour[2] && g_BorderColour[0] == g_BorderColour[3])
+        return g_BorderColour[0];
+
     highp vec2 relativeTexCoord = v_MaskingPosition / (g_MaskingRect.zw - g_MaskingRect.xy);
     lowp vec4 top = mix(g_BorderColour[0], g_BorderColour[2], relativeTexCoord.x);
     lowp vec4 bottom = mix(g_BorderColour[1], g_BorderColour[3], relativeTexCoord.x);
