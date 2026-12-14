@@ -4,6 +4,7 @@
 using osu.Framework.Statistics;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using osu.Framework.Development;
 using osu.Framework.Platform;
 
@@ -26,6 +27,9 @@ namespace osu.Framework.Threading
                 //this was added due to the dependency on GLWrapper.MaxTextureSize begin initialised.
                 drawThread?.WaitUntilInitialized();
             }
+
+            if (OperatingSystem.IsWindows())
+                Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
         }
 
         public override bool IsCurrent => ThreadSafety.IsUpdateThread;

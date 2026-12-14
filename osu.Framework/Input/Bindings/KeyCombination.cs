@@ -102,10 +102,23 @@ namespace osu.Framework.Input.Bindings
             if (Keys == pressedKeys.Keys) // Fast test for reference equality of underlying array
                 return true;
 
-            if (Keys.SequenceEqual(none))
+            if (Keys.Length == 1 && Keys[0] == InputKey.None)
                 return false;
 
-            return ContainsAll(Keys, pressedKeys.Keys, matchingMode);
+            return ContainsAll(Keys, pressedKeys.Keys.AsSpan(), matchingMode);
+        }
+
+        internal bool IsPressed(ReadOnlySpan<InputKey> pressedPhysicalKeys, InputState inputState, KeyCombinationMatchingMode matchingMode)
+        {
+            Debug.Assert(!containsKey(pressedPhysicalKeys, InputKey.None)); // Having None in pressed keys will break IsPressed
+
+            if (Keys.Length == 1 && Keys[0] == InputKey.None)
+                return pressedPhysicalKeys.IsEmpty;
+
+            if (pressedPhysicalKeys.IsEmpty)
+                return false;
+
+            return ContainsAll(Keys, pressedPhysicalKeys, matchingMode);
         }
 
         /// <summary>
@@ -116,9 +129,20 @@ namespace osu.Framework.Input.Bindings
         /// <param name="matchingMode">The matching mode to be used when checking.</param>
         /// <returns>Whether this is a match.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool ContainsAll(ImmutableArray<InputKey> candidateKeyBinding, ImmutableArray<InputKey> pressedPhysicalKeys, KeyCombinationMatchingMode matchingMode)
+        internal static bool ContainsAll(ImmutableArray<InputKey> candidateKeyBinding, ImmutableArray<InputKey> pressedPhysicalKeys, KeyCombinationMatchingMode matchingMode) =>
+            ContainsAll(candidateKeyBinding, pressedPhysicalKeys.AsSpan(), matchingMode);
+
+        /// <summary>
+        /// Check whether the provided set of pressed keys matches the candidate binding.
+        /// </summary>
+        /// <param name="candidateKeyBinding">The candidate key binding to match against.</param>
+        /// <param name="pressedPhysicalKeys">The keys which have been pressed by a user.</param>
+        /// <param name="matchingMode">The matching mode to be used when checking.</param>
+        /// <returns>Whether this is a match.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool ContainsAll(ImmutableArray<InputKey> candidateKeyBinding, ReadOnlySpan<InputKey> pressedPhysicalKeys, KeyCombinationMatchingMode matchingMode)
         {
-            Debug.Assert(pressedPhysicalKeys.All(k => k.IsPhysical()));
+            Debug.Assert(allPhysicalKeys(pressedPhysicalKeys));
 
             // first, check that all the candidate keys are contained in the provided pressed keys.
             // regardless of the matching mode, every key needs to at least be present (matching modes only change
@@ -167,8 +191,15 @@ namespace osu.Framework.Input.Bindings
         /// <returns>Whether this is a match.</returns>
         internal static bool KeyBindingContains(ImmutableArray<InputKey> candidateKeyBinding, InputKey physicalKey)
         {
-            return candidateKeyBinding.Contains(physicalKey) ||
-                   (physicalKey.GetVirtualKey() is InputKey vKey && candidateKeyBinding.Contains(vKey));
+            InputKey? virtualKey = physicalKey.GetVirtualKey();
+
+            foreach (var key in candidateKeyBinding)
+            {
+                if (key == physicalKey || (virtualKey != null && key == virtualKey.Value))
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -177,10 +208,19 @@ namespace osu.Framework.Input.Bindings
         /// <param name="pressedPhysicalKeys">The currently pressed keys to match against.</param>
         /// <param name="candidateKey">The candidate key to check.</param>
         /// <returns>Whether this is a match.</returns>
-        internal static bool IsPressed(ImmutableArray<InputKey> pressedPhysicalKeys, InputKey candidateKey)
+        internal static bool IsPressed(ImmutableArray<InputKey> pressedPhysicalKeys, InputKey candidateKey) =>
+            IsPressed(pressedPhysicalKeys.AsSpan(), candidateKey);
+
+        /// <summary>
+        /// Check whether a single physical or virtual key from a candidate binding is relevant to the currently pressed keys.
+        /// </summary>
+        /// <param name="pressedPhysicalKeys">The currently pressed keys to match against.</param>
+        /// <param name="candidateKey">The candidate key to check.</param>
+        /// <returns>Whether this is a match.</returns>
+        internal static bool IsPressed(ReadOnlySpan<InputKey> pressedPhysicalKeys, InputKey candidateKey)
         {
             if (candidateKey.IsPhysical())
-                return pressedPhysicalKeys.Contains(candidateKey);
+                return containsKey(pressedPhysicalKeys, candidateKey);
 
             Debug.Assert(candidateKey.IsVirtual());
 
@@ -191,6 +231,28 @@ namespace osu.Framework.Input.Bindings
             }
 
             return false;
+        }
+
+        private static bool containsKey(ReadOnlySpan<InputKey> keys, InputKey target)
+        {
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (keys[i] == target)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool allPhysicalKeys(ReadOnlySpan<InputKey> keys)
+        {
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (!keys[i].IsPhysical())
+                    return false;
+            }
+
+            return true;
         }
 
         public bool Equals(KeyCombination other) => Keys.SequenceEqual(other.Keys);

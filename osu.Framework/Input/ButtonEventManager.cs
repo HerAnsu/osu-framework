@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Events;
 using osu.Framework.Input.StateChanges;
@@ -29,6 +28,9 @@ namespace osu.Framework.Input
         /// This is created from <see cref="InputQueue"/> when the button is pressed.
         /// </summary>
         protected List<Drawable>? ButtonDownInputQueue { get; private set; }
+
+        private readonly List<Drawable> buttonDownInputQueueBuffer = new List<Drawable>();
+        private readonly List<Drawable> buttonUpTargets = new List<Drawable>();
 
         /// <summary>
         /// The input queue.
@@ -65,17 +67,29 @@ namespace osu.Framework.Input
         /// <returns>Whether the event was handled.</returns>
         private bool handleButtonDown(InputState state)
         {
-            List<Drawable> inputQueue = InputQueue.ToList();
-            Drawable? handledBy = HandleButtonDown(state, inputQueue);
+            buttonDownInputQueueBuffer.Clear();
+
+            IEnumerable<Drawable> queue = InputQueue;
+            if (queue is IReadOnlyList<Drawable> queueList)
+            {
+                for (int i = 0; i < queueList.Count; i++)
+                    buttonDownInputQueueBuffer.Add(queueList[i]);
+            }
+            else
+            {
+                buttonDownInputQueueBuffer.AddRange(queue);
+            }
+
+            Drawable? handledBy = HandleButtonDown(state, buttonDownInputQueueBuffer);
 
             if (handledBy != null)
             {
                 // only drawables up to the one that handled mouse down should handle mouse up, so remove all subsequent drawables from the queue (for future use).
-                int count = inputQueue.IndexOf(handledBy) + 1;
-                inputQueue.RemoveRange(count, inputQueue.Count - count);
+                int count = buttonDownInputQueueBuffer.IndexOf(handledBy) + 1;
+                buttonDownInputQueueBuffer.RemoveRange(count, buttonDownInputQueueBuffer.Count - count);
             }
 
-            ButtonDownInputQueue = inputQueue;
+            ButtonDownInputQueue = buttonDownInputQueueBuffer;
 
             return handledBy != null;
         }
@@ -102,8 +116,18 @@ namespace osu.Framework.Input
             if (ButtonDownInputQueue == null)
                 return;
 
-            HandleButtonUp(state, ButtonDownInputQueue.Where(d => d.IsRootedAt(InputManager)).ToList());
+            buttonUpTargets.Clear();
+            for (int i = 0; i < ButtonDownInputQueue.Count; i++)
+            {
+                Drawable target = ButtonDownInputQueue[i];
+                if (target.IsRootedAt(InputManager))
+                    buttonUpTargets.Add(target);
+            }
+
+            HandleButtonUp(state, buttonUpTargets);
+            buttonUpTargets.Clear();
             ButtonDownInputQueue = null;
+            buttonDownInputQueueBuffer.Clear();
         }
 
         /// <summary>
@@ -123,12 +147,27 @@ namespace osu.Framework.Input
         {
             Drawable? handledBy = null;
 
-            foreach (Drawable target in drawables)
+            if (drawables is IReadOnlyList<Drawable> drawableList)
             {
-                if (target.TriggerEvent(e))
+                for (int i = 0; i < drawableList.Count; i++)
                 {
-                    handledBy = target;
-                    break;
+                    Drawable target = drawableList[i];
+                    if (target.TriggerEvent(e))
+                    {
+                        handledBy = target;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                foreach (Drawable target in drawables)
+                {
+                    if (target.TriggerEvent(e))
+                    {
+                        handledBy = target;
+                        break;
+                    }
                 }
             }
 

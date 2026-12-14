@@ -2,7 +2,9 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Statistics;
+using System;
 using System.Collections.Generic;
+using System.Threading;
 using osu.Framework.Development;
 
 namespace osu.Framework.Threading
@@ -29,6 +31,12 @@ namespace osu.Framework.Threading
             // Intentionally inhibiting the base implementation which spawns a native thread.
             // Therefore, we need to run Initialize inline.
             Initialize(true);
+        }
+
+        protected sealed override void OnInitialize()
+        {
+            if (OperatingSystem.IsWindows())
+                Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
         }
 
         public override bool IsCurrent => ThreadSafety.IsInputThread;
