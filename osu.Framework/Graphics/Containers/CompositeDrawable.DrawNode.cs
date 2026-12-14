@@ -4,6 +4,7 @@
 #nullable disable
 
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Shaders;
 using osuTK;
@@ -39,7 +40,8 @@ namespace osu.Framework.Graphics.Containers
             /// <summary>
             /// Information about how masking of children should be carried out.
             /// </summary>
-            private MaskingInfo? maskingInfo;
+            private MaskingInfo maskingInfo;
+            private bool hasMaskingInfo;
 
             /// <summary>
             /// The screen-space version of <see cref="MaskingInfo.MaskingRect"/>.
@@ -76,22 +78,23 @@ namespace osu.Framework.Graphics.Containers
 
                 if (Source.Masking)
                 {
-                    Vector3 scale = DrawInfo.MatrixInverse.ExtractScale();
-                    float blendRange = Source.MaskingSmoothness * (scale.X + scale.Y) / 2;
+                    var drawInfo = DrawInfo;
+                    Vector3 scale = drawInfo.MatrixInverse.ExtractScale();
+                    float blendRange = Source.MaskingSmoothness * (scale.X + scale.Y) * 0.5f;
 
                     // Calculate a shrunk rectangle which is free from corner radius/smoothing/border effects
                     float shrinkage = Source.CornerRadius - Source.CornerRadius * cos_45 + blendRange + Source.borderThickness;
 
                     // Normalise to handle negative sizes, and clamp the shrinkage to prevent size from going negative.
-                    RectangleF shrunkDrawRectangle = Source.DrawRectangle.Normalize();
-                    shrunkDrawRectangle = shrunkDrawRectangle.Shrink(new Vector2(Math.Min(shrunkDrawRectangle.Width / 2, shrinkage), Math.Min(shrunkDrawRectangle.Height / 2, shrinkage)));
+                    RectangleF drawRect = Source.DrawRectangle.Normalize();
+                    RectangleF shrunkDrawRectangle = drawRect.Shrink(new Vector2(Math.Min(drawRect.Width * 0.5f, shrinkage), Math.Min(drawRect.Height * 0.5f, shrinkage)));
 
                     maskingInfo = new MaskingInfo
                     {
                         ScreenSpaceAABB = Source.ScreenSpaceDrawQuad.AABB,
-                        MaskingRect = Source.DrawRectangle.Normalize(),
-                        ConservativeScreenSpaceQuad = Quad.FromRectangle(shrunkDrawRectangle) * DrawInfo.Matrix,
-                        ToMaskingSpace = DrawInfo.MatrixInverse,
+                        MaskingRect = drawRect,
+                        ConservativeScreenSpaceQuad = Quad.FromRectangle(shrunkDrawRectangle, in drawInfo.Matrix),
+                        ToMaskingSpace = drawInfo.MatrixInverse,
                         CornerRadius = Source.effectiveCornerRadius,
                         CornerExponent = Source.CornerExponent,
                         BorderThickness = Source.BorderThickness,
@@ -102,13 +105,14 @@ namespace osu.Framework.Graphics.Containers
                         BlendRange = blendRange,
                         AlphaExponent = 1,
                     };
+                    hasMaskingInfo = true;
                 }
                 else
                 {
                     if (Source.BorderThickness != 0.0f || Source.EdgeEffect.Type != EdgeEffectType.None)
                         throw new InvalidOperationException("Can not have border effects/edge effects if masking is disabled.");
 
-                    maskingInfo = null;
+                    hasMaskingInfo = false;
                 }
 
                 edgeEffect = Source.EdgeEffect;
@@ -122,17 +126,21 @@ namespace osu.Framework.Graphics.Containers
 
             private void drawEdgeEffect(IRenderer renderer)
             {
-                if (maskingInfo == null || edgeEffect.Type == EdgeEffectType.None || edgeEffect.Radius <= 0.0f || edgeEffect.Colour.Alpha <= 0)
+                if (edgeEffect.Type == EdgeEffectType.None || !hasMaskingInfo || edgeEffect.Radius <= 0.0f || edgeEffect.Colour.Alpha <= 0)
                     return;
 
-                RectangleF effectRect = maskingInfo.Value.MaskingRect.Inflate(edgeEffect.Radius).Offset(edgeEffect.Offset);
+                RectangleF effectRect = maskingInfo.MaskingRect.Inflate(edgeEffect.Radius).Offset(edgeEffect.Offset);
 
-                screenSpaceMaskingQuad ??= Quad.FromRectangle(effectRect) * DrawInfo.Matrix;
+                if (screenSpaceMaskingQuad == null)
+                {
+                    var drawInfo = DrawInfo;
+                    screenSpaceMaskingQuad = Quad.FromRectangle(effectRect, in drawInfo.Matrix);
+                }
 
-                MaskingInfo edgeEffectMaskingInfo = maskingInfo.Value;
+                MaskingInfo edgeEffectMaskingInfo = maskingInfo;
                 edgeEffectMaskingInfo.MaskingRect = effectRect;
                 edgeEffectMaskingInfo.ScreenSpaceAABB = screenSpaceMaskingQuad.Value.AABB;
-                edgeEffectMaskingInfo.CornerRadius = maskingInfo.Value.CornerRadius + edgeEffect.Radius + edgeEffect.Roundness;
+                edgeEffectMaskingInfo.CornerRadius = maskingInfo.CornerRadius + edgeEffect.Radius + edgeEffect.Roundness;
                 edgeEffectMaskingInfo.BorderThickness = 0;
                 // HACK HACK HACK. We abuse blend range to give us the linear alpha gradient of
                 // the edge effect along its radius using the same rounded-corners shader.
@@ -140,19 +148,30 @@ namespace osu.Framework.Graphics.Containers
                 edgeEffectMaskingInfo.AlphaExponent = 2;
                 edgeEffectMaskingInfo.EdgeOffset = edgeEffect.Offset;
                 edgeEffectMaskingInfo.Hollow = edgeEffect.Hollow;
-                edgeEffectMaskingInfo.HollowCornerRadius = maskingInfo.Value.CornerRadius + edgeEffect.Radius;
+                edgeEffectMaskingInfo.HollowCornerRadius = maskingInfo.CornerRadius + edgeEffect.Radius;
 
-                renderer.PushMaskingInfo(edgeEffectMaskingInfo);
+                renderer.PushMaskingInfo(in edgeEffectMaskingInfo);
 
                 renderer.SetBlend(edgeEffect.Type == EdgeEffectType.Glow ? BlendingParameters.Additive : BlendingParameters.Mixture);
 
                 Shader.Bind();
 
-                ColourInfo colour = ColourInfo.SingleColour(edgeEffect.Colour);
-                colour.TopLeft.MultiplyAlpha(DrawColourInfo.Colour.TopLeft.Alpha);
-                colour.BottomLeft.MultiplyAlpha(DrawColourInfo.Colour.BottomLeft.Alpha);
-                colour.TopRight.MultiplyAlpha(DrawColourInfo.Colour.TopRight.Alpha);
-                colour.BottomRight.MultiplyAlpha(DrawColourInfo.Colour.BottomRight.Alpha);
+                ColourInfo colour;
+
+                if (DrawColourInfo.Colour.HasSingleColour)
+                {
+                    SRGBColour effectColour = edgeEffect.Colour;
+                    effectColour.MultiplyAlpha(DrawColourInfo.Colour.TopLeft.Alpha);
+                    colour = ColourInfo.SingleColour(effectColour);
+                }
+                else
+                {
+                    colour = ColourInfo.SingleColour(edgeEffect.Colour);
+                    colour.TopLeft.MultiplyAlpha(DrawColourInfo.Colour.TopLeft.Alpha);
+                    colour.BottomLeft.MultiplyAlpha(DrawColourInfo.Colour.BottomLeft.Alpha);
+                    colour.TopRight.MultiplyAlpha(DrawColourInfo.Colour.TopRight.Alpha);
+                    colour.BottomRight.MultiplyAlpha(DrawColourInfo.Colour.BottomRight.Alpha);
+                }
 
                 renderer.DrawQuad(
                     renderer.WhitePixel,
@@ -161,7 +180,7 @@ namespace osu.Framework.Graphics.Containers
                     // HACK HACK HACK. We re-use the unused vertex blend range to store the original
                     // masking blend range when rendering edge effects. This is needed for smooth inner edges
                     // with a hollow edge effect.
-                    new Vector2(maskingInfo.Value.BlendRange));
+                    new Vector2(maskingInfo.BlendRange));
 
                 Shader.Unbind();
 
@@ -196,22 +215,28 @@ namespace osu.Framework.Graphics.Containers
 
                 drawEdgeEffect(renderer);
 
-                if (maskingInfo != null)
+                if (hasMaskingInfo)
                 {
-                    MaskingInfo info = maskingInfo.Value;
-                    if (info.BorderThickness > 0)
+                    if (maskingInfo.BorderThickness > 0)
+                    {
+                        MaskingInfo info = maskingInfo;
                         info.BorderColour = ColourInfo.Multiply(info.BorderColour, DrawColourInfo.Colour);
-
-                    renderer.PushMaskingInfo(info);
+                        renderer.PushMaskingInfo(in info);
+                    }
+                    else
+                    {
+                        renderer.PushMaskingInfo(in maskingInfo);
+                    }
                 }
 
                 if (Children != null)
                 {
-                    for (int i = 0; i < Children.Count; i++)
-                        DrawOther(Children[i], renderer);
+                    ReadOnlySpan<DrawNode> children = CollectionsMarshal.AsSpan(Children);
+                    for (int i = 0; i < children.Length; i++)
+                        DrawOther(children[i], renderer);
                 }
 
-                if (maskingInfo != null)
+                if (hasMaskingInfo)
                     renderer.PopMaskingInfo();
 
                 if (quadBatch != null)
@@ -233,21 +258,22 @@ namespace osu.Framework.Graphics.Containers
                     if (quadBatch != null)
                         renderer.PushQuadBatch(quadBatch);
 
-                    if (maskingInfo != null)
-                        renderer.PushMaskingInfo(maskingInfo.Value);
+                    if (hasMaskingInfo)
+                        renderer.PushMaskingInfo(in maskingInfo);
                 }
 
                 // We still need to invoke this method recursively for all children so their depth value is updated
                 if (Children != null)
                 {
-                    for (int i = Children.Count - 1; i >= 0; i--)
-                        DrawOtherOpaqueInterior(Children[i], renderer);
+                    ReadOnlySpan<DrawNode> children = CollectionsMarshal.AsSpan(Children);
+                    for (int i = children.Length - 1; i >= 0; i--)
+                        DrawOtherOpaqueInterior(children[i], renderer);
                 }
 
                 // Assume that if we can't increment the depth value, no child can, thus nothing will be drawn.
                 if (canIncrement)
                 {
-                    if (maskingInfo != null)
+                    if (hasMaskingInfo)
                         renderer.PopMaskingInfo();
 
                     if (quadBatch != null)

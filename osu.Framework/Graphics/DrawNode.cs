@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using osu.Framework.Graphics.Rendering;
 
@@ -102,6 +103,7 @@ namespace osu.Framework.Graphics
                 renderer.BackbufferDepth.Increment();
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected internal static void DrawOther(DrawNode node, IRenderer renderer)
         {
             renderer.EnterDrawNode(node);
@@ -112,6 +114,7 @@ namespace osu.Framework.Graphics
         /// <summary>
         /// Draws the opaque interior of a <see cref="DrawNode"/>.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected internal static void DrawOtherOpaqueInterior(DrawNode node, IRenderer renderer)
         {
             // For an incoming depth value D, the content is to be drawn at depth D and the opaque interior is to be drawn at depth D+e.

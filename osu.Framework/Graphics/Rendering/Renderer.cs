@@ -628,7 +628,7 @@ namespace osu.Framework.Graphics.Rendering
             PopProjectionMatrix();
         }
 
-        private void setProjectionMatrix(Matrix4 matrix)
+        private void setProjectionMatrix(in Matrix4 matrix)
         {
             if (ProjectionMatrix == matrix)
                 return;
@@ -646,7 +646,7 @@ namespace osu.Framework.Graphics.Rendering
         public void PushMaskingInfo(in MaskingInfo maskingInfo, bool overwritePreviousScissor = false)
         {
             maskingStack.Push(maskingInfo);
-            setMaskingInfo(maskingInfo, true, overwritePreviousScissor);
+            setMaskingInfo(in maskingInfo, true, overwritePreviousScissor);
         }
 
         public void PopMaskingInfo()
@@ -654,12 +654,13 @@ namespace osu.Framework.Graphics.Rendering
             Trace.Assert(maskingStack.Count > 1);
 
             maskingStack.Pop();
-            setMaskingInfo(maskingStack.Peek(), false, true);
+            var top = maskingStack.Peek();
+            setMaskingInfo(in top, false, true);
         }
 
-        private void setMaskingInfo(MaskingInfo maskingInfo, bool isPushing, bool overwritePreviousScissor)
+        private void setMaskingInfo(in MaskingInfo maskingInfo, bool isPushing, bool overwritePreviousScissor)
         {
-            if (CurrentMaskingInfo == maskingInfo)
+            if (currentMaskingInfo == maskingInfo)
                 return;
 
             FlushCurrentBatch(FlushBatchSource.SetMasking);
@@ -667,20 +668,21 @@ namespace osu.Framework.Graphics.Rendering
             if (isPushing)
             {
                 // When drawing to a viewport that doesn't match the projection size (e.g. via framebuffers), the resultant image will be scaled
-                Vector2 projectionScale = new Vector2(ProjectionMatrix.Row0.X / 2, -ProjectionMatrix.Row1.Y / 2);
+                Vector2 projectionScale = new Vector2(ProjectionMatrix.Row0.X * 0.5f, -ProjectionMatrix.Row1.Y * 0.5f);
                 Vector2 viewportScale = Vector2.Multiply(Viewport.Size, projectionScale);
 
                 Vector2 location = (maskingInfo.ScreenSpaceAABB.Location + ScreenSpaceTranslation - ScissorOffset) * viewportScale;
                 Vector2 size = maskingInfo.ScreenSpaceAABB.Size * viewportScale;
 
-                int left = (int)Math.Floor(location.X);
-                int top = (int)Math.Floor(location.Y);
-                int width = ScreenSpaceTranslation != Vector2.Zero
-                    ? (int)Math.Ceiling(location.X + size.X) - left
-                    : (int)Math.Ceiling(size.X);
-                int height = ScreenSpaceTranslation != Vector2.Zero
-                    ? (int)Math.Ceiling(location.Y + size.Y) - top
-                    : (int)Math.Ceiling(size.Y);
+                int left = (int)MathF.Floor(location.X);
+                int top = (int)MathF.Floor(location.Y);
+                bool hasTranslation = ScreenSpaceTranslation != Vector2.Zero;
+                int width = hasTranslation
+                    ? (int)MathF.Ceiling(location.X + size.X) - left
+                    : (int)MathF.Ceiling(size.X);
+                int height = hasTranslation
+                    ? (int)MathF.Ceiling(location.Y + size.Y) - top
+                    : (int)MathF.Ceiling(size.Y);
 
                 RectangleI actualRect = new RectangleI(left, top, width, height);
 
@@ -804,9 +806,10 @@ namespace osu.Framework.Graphics.Rendering
         /// Flushes the currently active vertex batch.
         /// </summary>
         /// <param name="source">The source performing the flush, for profiling purposes.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected internal void FlushCurrentBatch(FlushBatchSource? source)
         {
-            if (currentActiveBatch?.Draw() > 0 && source != null)
+            if (currentActiveBatch != null && currentActiveBatch.Draw() > 0 && source != null)
                 flush_source_statistics[(int)source].Value++;
         }
 
