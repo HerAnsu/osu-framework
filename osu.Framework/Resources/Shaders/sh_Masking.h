@@ -20,9 +20,7 @@ highp float distanceFromRoundedRect(highp vec2 offset, highp float radius)
 	highp vec2 topLeftOffset = g_MaskingRect.xy - maskingPosition;
 	highp vec2 bottomRightOffset = maskingPosition - g_MaskingRect.zw;
 
-	highp vec2 distanceFromShrunkRect = max(
-		bottomRightOffset + vec2(radius),
-		topLeftOffset + vec2(radius));
+	highp vec2 distanceFromShrunkRect = max(bottomRightOffset, topLeftOffset) + vec2(radius);
 
 	highp float maxDist = max(distanceFromShrunkRect.x, distanceFromShrunkRect.y);
 
@@ -33,23 +31,19 @@ highp float distanceFromRoundedRect(highp vec2 offset, highp float radius)
 	else
 	{
 		distanceFromShrunkRect = max(vec2(0.0), distanceFromShrunkRect);
+		if (g_CornerExponent == 2.0)
+			return length(distanceFromShrunkRect);
 		return pow(pow(distanceFromShrunkRect.x, g_CornerExponent) + pow(distanceFromShrunkRect.y, g_CornerExponent), 1.0 / g_CornerExponent);
 	}
 }
 
 highp float distanceFromDrawingRect(mediump vec2 texCoord)
 {
-	highp vec2 topLeftOffset = v_TexRect.xy - texCoord;
-	topLeftOffset = vec2(
-		v_BlendRange.x > 0.0 ? topLeftOffset.x / v_BlendRange.x : 0.0,
-		v_BlendRange.y > 0.0 ? topLeftOffset.y / v_BlendRange.y : 0.0);
+	highp vec2 xyDistance = max(v_TexRect.xy - texCoord, texCoord - v_TexRect.zw);
+	xyDistance = vec2(
+		v_BlendRange.x > 0.0 ? xyDistance.x / v_BlendRange.x : 0.0,
+		v_BlendRange.y > 0.0 ? xyDistance.y / v_BlendRange.y : 0.0);
 
-	highp vec2 bottomRightOffset = texCoord - v_TexRect.zw;
-	bottomRightOffset = vec2(
-		v_BlendRange.x > 0.0 ? bottomRightOffset.x / v_BlendRange.x : 0.0,
-		v_BlendRange.y > 0.0 ? bottomRightOffset.y / v_BlendRange.y : 0.0);
-
-	highp vec2 xyDistance = max(topLeftOffset, bottomRightOffset);
 	return max(xyDistance.x, xyDistance.y);
 }
 
@@ -108,7 +102,8 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 	}
 
 	// This ends up softening glow without negatively affecting edge smoothness much.
-	alphaFactor = pow(alphaFactor, g_AlphaExponent);
+	if (g_AlphaExponent != 1.0 && alphaFactor < 1.0)
+		alphaFactor = pow(alphaFactor, g_AlphaExponent);
 
 	highp float borderStart = 1.0 + fadeStart - g_BorderThickness;
 	lowp float colourWeight = min(borderStart - dist, 1.0);

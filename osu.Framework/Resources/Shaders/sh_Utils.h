@@ -8,13 +8,14 @@
 // see http://apoorvaj.io/alpha-compositing-opengl-blending-and-premultiplied-alpha.html
 lowp vec4 blend(lowp vec4 src, lowp vec4 dst)
 {
-    lowp float finalAlpha = src.a + dst.a * (1.0 - src.a);
+    lowp float dstWeight = dst.a * (1.0 - src.a);
+    lowp float finalAlpha = src.a + dstWeight;
 
     if (finalAlpha == 0.0)
         return vec4(0);
 
     return vec4(
-        (src.rgb * src.a + dst.rgb * dst.a * (1.0 - src.a)) / finalAlpha,
+        (src.rgb * src.a + dst.rgb * dstWeight) / finalAlpha,
         finalAlpha
     );
 }

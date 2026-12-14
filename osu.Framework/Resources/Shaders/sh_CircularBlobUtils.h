@@ -43,24 +43,29 @@ lowp float blobAlphaAt(highp vec2 pixelPos, mediump float innerRadius, highp flo
 
     mediump float pathRadius = innerRadius * 0.25;
 
-    highp float shortestDistance = 1.0;
+    highp float shortestDistSq = 1.0;
 
-    mediump float startAngle = pixelAngle - searchRange * 0.5;
+    mediump float startAngle = pixelAngle - searchRange * 0.5 - HALF_PI;
+    mediump float angleStep = searchRange / float(pointCount);
+    highp float stepCos = cos(angleStep);
+    highp float stepSin = sin(angleStep);
+    highp vec2 cs = vec2(cos(startAngle), sin(startAngle));
+    mediump float baseRadius = 0.5 - pathRadius - texelSize;
+    mediump float halfAmplitude = 0.5 * amplitude;
 
     // Path approximation
     // Plot points within a search range and check which one is closest
     for (int i = 0; i < pointCount; i++)
     {
-        mediump float angle = startAngle + searchRange * float(i) / float(pointCount);
-        highp vec2 cs = vec2(cos(angle - HALF_PI), sin(angle - HALF_PI));
+        highp float noiseValue = noise(noisePosition + cs * frequency);
+        highp vec2 pos = vec2(0.5) + cs * (baseRadius - noiseValue * halfAmplitude);
+        highp vec2 diff = pixelPos - pos;
+        shortestDistSq = min(shortestDistSq, dot(diff, diff));
 
-        highp float noiseValue = noise(noisePosition + cs * vec2(frequency));
-        highp vec2 pos = vec2(0.5) + cs * vec2(0.5 - pathRadius - texelSize - noiseValue * 0.5 * amplitude);
-
-        shortestDistance = min(shortestDistance, distance(pixelPos, pos));
+        cs = vec2(cs.x * stepCos - cs.y * stepSin, cs.y * stepCos + cs.x * stepSin);
     }
     
-    return smoothstep(texelSize, 0.0, shortestDistance - pathRadius);
+    return smoothstep(texelSize, 0.0, sqrt(shortestDistSq) - pathRadius);
 }
 
 #endif

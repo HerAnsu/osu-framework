@@ -13,30 +13,34 @@
 highp float dstToLine(highp vec2 start, highp vec2 end, highp vec2 pixelPos)
 {
     highp vec2 dir = end - start;
-    highp float lineLengthSquared = dir.x * dir.x + dir.y * dir.y;
+    highp float lineLengthSquared = dot(dir, dir);
+    highp vec2 dir2 = pixelPos - start;
 
     if (lineLengthSquared < 0.000001)
-        return distance(pixelPos, start);
-    
-    highp vec2 dir2 = pixelPos - start;
-    highp float t = clamp(dot(dir2, dir), 0.0, lineLengthSquared) / lineLengthSquared;
-    return distance(pixelPos, start + dir * t);
+        return length(dir2);
+
+    highp float t = clamp(dot(dir2, dir) / lineLengthSquared, 0.0, 1.0);
+    return length(dir2 - dir * t);
 }
 
 // Returns distance to the progress shape (to closest pixel on it's border)
 highp float distanceToProgress(highp vec2 pixelPos, mediump float progress, mediump float innerRadius, bool roundedCaps, highp float texelSize)
 {
+    mediump float pathRadius = 0.25 * innerRadius;
+    highp float halfTexel = texelSize * 0.5;
+
+    if (progress >= 1.0)
+        return abs(length(pixelPos - vec2(0.5)) - (0.5 - pathRadius - halfTexel)) - pathRadius + halfTexel;
+
     // Compute angle of the current pixel in the (0, 2*PI) range
     mediump float pixelAngle = atan(0.5 - pixelPos.y, 0.5 - pixelPos.x) - HALF_PI;
     if (pixelAngle < 0.0)
         pixelAngle += TWO_PI;
 
     mediump float progressAngle = TWO_PI * progress;
-    mediump float pathRadius = 0.25 * innerRadius;
-    highp float halfTexel = texelSize * 0.5;
 
-    if (progress >= 1.0 || pixelAngle < progressAngle) // Pixel inside the sector
-        return abs(distance(pixelPos, vec2(0.5)) - (0.5 - pathRadius - halfTexel)) - pathRadius + halfTexel;
+    if (pixelAngle < progressAngle) // Pixel inside the sector
+        return abs(length(pixelPos - vec2(0.5)) - (0.5 - pathRadius - halfTexel)) - pathRadius + halfTexel;
 
     highp vec2 cs = vec2(cos(progressAngle - HALF_PI), sin(progressAngle - HALF_PI));
 
