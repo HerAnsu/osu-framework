@@ -56,7 +56,7 @@ namespace osu.Framework.Graphics.Containers
 
                 drawOriginal = Source.DrawOriginal;
                 blurSigma = Source.BlurSigma;
-                blurRadius = new Vector2I(Blur.KernelSize(blurSigma.X), Blur.KernelSize(blurSigma.Y));
+                blurRadius = blurSigma == Vector2.Zero ? Vector2I.Zero : new Vector2I(Blur.KernelSize(blurSigma.X), Blur.KernelSize(blurSigma.Y));
                 blurRotation = Source.BlurRotation;
                 grayscaleStrength = Source.GrayscaleStrength;
 
@@ -113,13 +113,14 @@ namespace osu.Framework.Graphics.Containers
                 using (BindFrameBuffer(target))
                 {
                     float radians = float.DegreesToRadians(blurRotation);
+                    (float sin, float cos) = MathF.SinCos(radians);
 
-                    blurParametersBuffer.Data = blurParametersBuffer.Data with
+                    blurParametersBuffer.Data = new BlurParameters
                     {
                         Radius = kernelRadius,
                         Sigma = sigma,
                         TexSize = current.Size,
-                        Direction = new Vector2(MathF.Cos(radians), MathF.Sin(radians))
+                        Direction = new Vector2(cos, sin)
                     };
 
                     blurShader.BindUniformBlock("m_BlurParameters", blurParametersBuffer);
@@ -140,7 +141,7 @@ namespace osu.Framework.Graphics.Containers
 
                 using (BindFrameBuffer(target))
                 {
-                    grayscaleParametersBuffer.Data = grayscaleParametersBuffer.Data with
+                    grayscaleParametersBuffer.Data = new GrayscaleParameters
                     {
                         Strength = strength
                     };

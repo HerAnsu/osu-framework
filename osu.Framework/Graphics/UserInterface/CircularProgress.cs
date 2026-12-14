@@ -109,8 +109,27 @@ namespace osu.Framework.Graphics.UserInterface
             // Segment count has been chosen to increase fps and decrease gpu usage as much as possible
             // by using results from TestSceneCircularProgressRingsPerformance.
             private const int segment_count = 20;
-            private const int vertex_count = segment_count * 2 * 3;
-            private static readonly float angle_delta = float.DegreesToRadians(360f / (segment_count * 2));
+            private const int total_steps = segment_count * 2;
+            private const int vertex_count = total_steps * 3;
+            private static readonly float angle_delta = float.DegreesToRadians(360f / total_steps);
+            private static readonly float outer_radius = 0.5f / MathF.Cos(angle_delta);
+            private static readonly Vector2[] unit_ring_directions = createUnitRingDirections();
+
+            private static Vector2[] createUnitRingDirections()
+            {
+                // Precompute rotated unit directions for angle = (i - 1) * angle_delta around (0.5, 0.5) starting from (0, -1).
+                // Rotating (0, -r) by theta gives (r * sin(theta), -r * cos(theta)).
+                var dirs = new Vector2[total_steps];
+
+                for (int i = 0; i < total_steps; i++)
+                {
+                    float theta = (i - 1) * angle_delta;
+                    (float sin, float cos) = MathF.SinCos(theta);
+                    dirs[i] = new Vector2(sin, -cos);
+                }
+
+                return dirs;
+            }
 
             private Vector2 drawSize;
             private RectangleF tRect;
@@ -154,61 +173,70 @@ namespace osu.Framework.Graphics.UserInterface
 
                 vertexBatch ??= renderer.CreateLinearBatch<TexturedVertex2D>(vertex_count, 1, PrimitiveTopology.Triangles);
 
-                Vector2 outer = new Vector2(0.5f, 0.5f - 0.5f / MathF.Cos(angle_delta));
-                Vector2 inner = new Vector2(0.5f, Math.Min(Math.Max(InnerRadius * 0.5f + TexelSize, TexelSize * 2), 0.5f));
-                Vector2 origin = new Vector2(0.5f);
+                // Inner offset from (0.5, 0.5): original inner was (0.5, clamped), so dy = clamped - 0.5 = -(0.5 - clamped).
+                // Rotating (0, dy) by angle gives (-dy * sin(angle), dy * cos(angle)) = -dy * (sin(angle), -cos(angle)) = innerScale * dir.
+                float innerY = Math.Min(Math.Max(InnerRadius * 0.5f + TexelSize, TexelSize * 2), 0.5f);
+                float innerScale = 0.5f - innerY;
 
-                float angle = angle_delta;
-                bool isInnerVertex = false;
+                var matrix = DrawInfo.Matrix;
+                var texRectVec = new Vector4(tRect.Left, tRect.Top, tRect.Right, tRect.Bottom);
+                bool hasSingleColour = DrawColourInfo.Colour.HasSingleColour;
+                var singleColour = hasSingleColour ? DrawColourInfo.Colour.TopLeft.SRGB : default;
+
+                var template = new TexturedVertex2D(renderer)
+                {
+                    TextureRect = texRectVec,
+                    Colour = singleColour
+                };
 
                 // We are saving last 2 vertices to ensure same vertex position between neighboring triangles
-                TexturedVertex2D v1 = createVertex(rotateAround(outer, origin, -angle_delta));
-                TexturedVertex2D v2 = createVertex(rotateAround(inner, origin, 0));
+                // dirs[0] = angle -angle_delta (outer), dirs[1] = angle 0 (inner), dirs[k+2] = angle (k+1)*angle_delta
+                TexturedVertex2D v1 = createVertex(new Vector2(0.5f + unit_ring_directions[0].X * outer_radius, 0.5f + unit_ring_directions[0].Y * outer_radius));
+                TexturedVertex2D v2 = createVertex(new Vector2(0.5f + unit_ring_directions[1].X * innerScale, 0.5f + unit_ring_directions[1].Y * innerScale));
                 TexturedVertex2D first = v1;
                 TexturedVertex2D second = v2;
+                bool isInnerVertex = false;
 
-                for (int i = 0; i < segment_count * 2; i++)
+                for (int i = 0; i < total_steps; i++)
                 {
                     TexturedVertex2D newVertex;
 
-                    if (i == segment_count * 2 - 1)
+                    if (i == total_steps - 1)
                         newVertex = second;
-                    else if (i == segment_count * 2 - 2)
+                    else if (i == total_steps - 2)
                         newVertex = first;
                     else
-                        newVertex = createVertex(rotateAround(isInnerVertex ? inner : outer, origin, angle));
+                    {
+                        Vector2 dir = unit_ring_directions[i + 2];
+                        float scale = isInnerVertex ? innerScale : outer_radius;
+                        newVertex = createVertex(new Vector2(0.5f + dir.X * scale, 0.5f + dir.Y * scale));
+                    }
 
-                    vertexBatch?.Add(v1);
-                    vertexBatch?.Add(v2);
-                    vertexBatch?.Add(newVertex);
+                    vertexBatch.Add(v1);
+                    vertexBatch.Add(v2);
+                    vertexBatch.Add(newVertex);
 
                     v1 = v2;
                     v2 = newVertex;
 
-                    angle += angle_delta;
                     isInnerVertex = !isInnerVertex;
                 }
 
                 return;
 
-                TexturedVertex2D createVertex(Vector2 pos) => new TexturedVertex2D(renderer)
+                TexturedVertex2D createVertex(Vector2 pos)
                 {
-                    Position = Vector2Extensions.Transform(pos * drawSize, DrawInfo.Matrix),
-                    Colour = DrawColourInfo.Colour.Interpolate(pos).SRGB,
-                    TextureRect = new Vector4(tRect.Left, tRect.Top, tRect.Right, tRect.Bottom),
-                    TexturePosition = new Vector2(tRect.Left + tRect.Width * pos.X, tRect.Top + tRect.Height * pos.Y)
-                };
-            }
+                    float px = pos.X * drawSize.X;
+                    float py = pos.Y * drawSize.Y;
 
-            private static Vector2 rotateAround(Vector2 input, Vector2 origin, float angle)
-            {
-                float sin = MathF.Sin(angle);
-                float cos = MathF.Cos(angle);
-
-                float xTranslated = input.X - origin.X;
-                float yTranslated = input.Y - origin.Y;
-
-                return new Vector2(xTranslated * cos - yTranslated * sin, xTranslated * sin + yTranslated * cos) + origin;
+                    template.Position = new Vector2(
+                        matrix.Row0.X * px + matrix.Row1.X * py + matrix.Row2.X,
+                        matrix.Row0.Y * px + matrix.Row1.Y * py + matrix.Row2.Y);
+                    if (!hasSingleColour)
+                        template.Colour = DrawColourInfo.Colour.Interpolate(pos).SRGB;
+                    template.TexturePosition = new Vector2(tRect.Left + tRect.Width * pos.X, tRect.Top + tRect.Height * pos.Y);
+                    return template;
+                }
             }
 
             protected override void BindUniformResources(IShader shader, IRenderer renderer)

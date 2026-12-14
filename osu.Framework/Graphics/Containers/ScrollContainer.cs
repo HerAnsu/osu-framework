@@ -526,13 +526,19 @@ namespace osu.Framework.Graphics.Containers
 
         private void updatePosition()
         {
+            double scrollableExtent = ScrollableExtent;
+
+            // Fast path: idle within bounds (99% of frames for stationary scroll containers).
+            if (Current == Target && (IsDragging || (Current >= 0 && Current <= scrollableExtent)))
+                return;
+
             double localDistanceDecay = distanceDecay;
 
             // If we are not currently dragging the content, and we have scrolled out of bounds,
             // then we should handle the clamping force. Note, that if the target is _within_
             // acceptable bounds, then we do not need special handling of the clamping force, as
             // we will naturally scroll back into acceptable bounds.
-            if (!IsDragging && Current != Clamp(Current) && Target != Clamp(Target, -0.01f))
+            if (!IsDragging && (Current < 0 || Current > scrollableExtent) && (Target < 0.01f || Target > scrollableExtent - 0.01f))
             {
                 // Firstly, we want to limit how far out the target may go to limit overly bouncy
                 // behaviour with extreme scroll velocities.
@@ -540,13 +546,14 @@ namespace osu.Framework.Graphics.Containers
 
                 // Secondly, we would like to quickly approach the target while we are out of bounds.
                 // This is simulating a "strong" clamping force towards the target.
-                if ((Current < Target && Target < 0) || (Current > Target && Target > ScrollableExtent))
+                if ((Current < Target && Target < 0) || (Current > Target && Target > scrollableExtent))
                     localDistanceDecay = distance_decay_clamping * 2;
 
                 // Lastly, we gradually nudge the target towards valid bounds.
-                Target = Interpolation.Lerp(Clamp(Target), Target, Math.Exp(-distance_decay_clamping * Time.Elapsed));
+                double clampedBeforeLerp = Math.Clamp(Target, 0, scrollableExtent);
+                Target = Interpolation.Lerp(clampedBeforeLerp, Target, Math.Exp(-distance_decay_clamping * Time.Elapsed));
 
-                double clampedTarget = Clamp(Target);
+                double clampedTarget = Math.Clamp(Target, 0, scrollableExtent);
                 if (Precision.AlmostEquals(clampedTarget, Target))
                     Target = clampedTarget;
             }
@@ -608,10 +615,11 @@ namespace osu.Framework.Graphics.Containers
         /// <returns>The scrollbar position.</returns>
         protected virtual float ToScrollbarPosition(double scrollPosition)
         {
-            if (Precision.AlmostEquals(0, ScrollableExtent))
+            double scrollableExtent = ScrollableExtent;
+            if (Precision.AlmostEquals(0, scrollableExtent))
                 return 0;
 
-            return (float)(ScrollbarMovementExtent * (scrollPosition / ScrollableExtent));
+            return (float)(ScrollbarMovementExtent * (scrollPosition / scrollableExtent));
         }
 
         /// <summary>
@@ -621,10 +629,11 @@ namespace osu.Framework.Graphics.Containers
         /// <returns>The absolute scroll position.</returns>
         protected virtual float FromScrollbarPosition(float scrollbarPosition)
         {
-            if (Precision.AlmostEquals(0, ScrollbarMovementExtent))
+            double movementExtent = ScrollbarMovementExtent;
+            if (Precision.AlmostEquals(0, movementExtent))
                 return 0;
 
-            return (float)(ScrollableExtent * (scrollbarPosition / ScrollbarMovementExtent));
+            return (float)(ScrollableExtent * (scrollbarPosition / movementExtent));
         }
 
         /// <summary>

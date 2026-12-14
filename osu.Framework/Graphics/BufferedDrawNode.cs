@@ -158,7 +158,7 @@ namespace osu.Framework.Graphics
             // Disable masking for generating the frame buffer since masking will be re-applied
             // when actually drawing later on anyways. This allows more information to be captured
             // in the frame buffer and helps with cached buffers being re-used.
-            RectangleI screenSpaceMaskingRect = new RectangleI((int)Math.Floor(screenSpaceDrawRectangle.X), (int)Math.Floor(screenSpaceDrawRectangle.Y), (int)frameBufferSize.X + 1,
+            RectangleI screenSpaceMaskingRect = new RectangleI((int)MathF.Floor(screenSpaceDrawRectangle.X), (int)MathF.Floor(screenSpaceDrawRectangle.Y), (int)frameBufferSize.X + 1,
                 (int)frameBufferSize.Y + 1);
 
             renderer.PushMaskingInfo(new MaskingInfo

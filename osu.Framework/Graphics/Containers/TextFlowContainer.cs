@@ -443,6 +443,9 @@ namespace osu.Framework.Graphics.Containers
                 }
             }
 
+            private readonly List<float> rowWidths = new List<float>();
+            private readonly List<float> lineBaseHeights = new List<float>();
+
             protected override IEnumerable<Vector2> ComputeLayoutPositions()
             {
                 // NOTE: This is a copy of `FillFlowContainer.ComputeLayoutPositions()`
@@ -463,24 +466,27 @@ namespace osu.Framework.Graphics.Containers
                     max.Y = AutoSizeAxes.HasFlagFast(Axes.Y) ? float.PositiveInfinity : s.Y;
                 }
 
-                var children = FlowingChildren.ToArray();
-                if (children.Length == 0)
+                var children = FlowingChildren as IReadOnlyList<Drawable> ?? FlowingChildren.ToArray();
+                int childCount = children.Count;
+                if (childCount == 0)
                     yield break;
 
                 // The positions for each child we will return later on.
-                var layoutPositions = ArrayPool<Vector2>.Shared.Rent(children.Length);
+                var layoutPositions = ArrayPool<Vector2>.Shared.Rent(childCount);
 
                 // We need to keep track of row widths such that we can compute correct
                 // positions for horizontal centre anchor children.
                 // We also store for each child to which row it belongs.
-                int[] rowIndices = ArrayPool<int>.Shared.Rent(children.Length);
+                int[] rowIndices = ArrayPool<int>.Shared.Rent(childCount);
 
                 // DIFFERENCE: Contrary to `FillFlow` we care about the offset to the end of the flow (right side),
                 // rather than to the middle.
-                var rowWidths = new List<float> { 0 };
+                rowWidths.Clear();
+                rowWidths.Add(0);
                 // DIFFERENCE: We need to track "line base heights" as provided by `IHasLineBaseHeight`
                 // for correct layouting of multiple font sizes on one line.
-                var lineBaseHeights = new List<float> { 0 };
+                lineBaseHeights.Clear();
+                lineBaseHeights.Add(0);
 
                 // Variables keeping track of the current state while iterating over children
                 // and computing initial flow positions.
@@ -491,30 +497,21 @@ namespace osu.Framework.Graphics.Containers
                 // First pass, computing initial flow positions
                 Vector2 size = Vector2.Zero;
 
+                Axes directionAxes = Direction switch
+                {
+                    FillDirection.Full => Axes.Both,
+                    FillDirection.Horizontal => Axes.X,
+                    FillDirection.Vertical => Axes.Y,
+                    _ => throw new ArgumentException($"{Direction.ToString()} is not defined")
+                };
+                Axes forbiddenRelativeAxes = AutoSizeAxes & directionAxes;
+
                 // defer the return of the rented lists
                 try
                 {
-                    for (int i = 0; i < children.Length; ++i)
+                    for (int i = 0; i < childCount; ++i)
                     {
                         Drawable c = children[i];
-
-                        static Axes toAxes(FillDirection direction)
-                        {
-                            switch (direction)
-                            {
-                                case FillDirection.Full:
-                                    return Axes.Both;
-
-                                case FillDirection.Horizontal:
-                                    return Axes.X;
-
-                                case FillDirection.Vertical:
-                                    return Axes.Y;
-
-                                default:
-                                    throw new ArgumentException($"{direction.ToString()} is not defined");
-                            }
-                        }
 
                         // In some cases (see the right hand side of the conditional) we want to permit relatively sized children
                         // in our fill direction; specifically, when children use FillMode.Fit to preserve the aspect ratio.
@@ -522,7 +519,7 @@ namespace osu.Framework.Graphics.Containers
                         // in the vertical direction. Now, we can add relatively sized children with FillMode.Fit to make sure their
                         // aspect ratio is preserved while still allowing them to fill vertically. This special case can not result
                         // in an autosize-related feedback loop, and we can thus simply allow it.
-                        if ((c.RelativeSizeAxes & AutoSizeAxes & toAxes(Direction)) != 0
+                        if ((c.RelativeSizeAxes & forbiddenRelativeAxes) != 0
                             && (c.FillMode != FillMode.Fit || c.RelativeSizeAxes != Axes.Both || c.Size.X > RelativeChildSize.X
                                 || c.Size.Y > RelativeChildSize.Y || AutoSizeAxes == Axes.Both))
                         {
@@ -588,7 +585,7 @@ namespace osu.Framework.Graphics.Containers
                         rowIndices[i] = rowWidths.Count - 1;
                         Vector2 stride = Vector2.Zero;
 
-                        if (i < children.Length - 1)
+                        if (i < childCount - 1)
                         {
                             // Compute stride.
                             // DIFFERENCE: All drawables are anchored top-left, so this reduces just to size.
@@ -615,32 +612,35 @@ namespace osu.Framework.Graphics.Containers
                     if (!float.IsFinite(max.X))
                     {
                         float newMax = 0;
-                        foreach (float rowWidth in rowWidths)
-                            newMax = MathF.Max(newMax, rowWidth);
+                        for (int r = 0; r < rowWidths.Count; r++)
+                            newMax = MathF.Max(newMax, rowWidths[r]);
                         max.X = newMax;
                     }
 
-                    for (int i = 0; i < children.Length; i++)
+                    bool alignCenter = TextAnchor.HasFlagFast(Anchor.x1);
+                    bool alignRight = !alignCenter && TextAnchor.HasFlagFast(Anchor.x2);
+
+                    for (int i = 0; i < childCount; i++)
                     {
                         var c = children[i];
-
                         var layoutPosition = layoutPositions[i];
+                        int rowIndex = rowIndices[i];
 
-                        float rowOffsetToEnd = max.X - rowWidths[rowIndices[i]];
-
-                        if (TextAnchor.HasFlagFast(Anchor.x1))
-                            layoutPosition.X += rowOffsetToEnd / 2;
-                        else if (TextAnchor.HasFlagFast(Anchor.x2))
-                            layoutPosition.X += rowOffsetToEnd;
+                        if (alignCenter)
+                            layoutPosition.X += (max.X - rowWidths[rowIndex]) * 0.5f;
+                        else if (alignRight)
+                            layoutPosition.X += max.X - rowWidths[rowIndex];
 
                         if (c is IHasLineBaseHeight hasLineBaseHeight)
-                            layoutPosition.Y += lineBaseHeights[rowIndices[i]] - hasLineBaseHeight.LineBaseHeight;
+                            layoutPosition.Y += lineBaseHeights[rowIndex] - hasLineBaseHeight.LineBaseHeight;
 
                         yield return layoutPosition;
                     }
                 }
                 finally
                 {
+                    rowWidths.Clear();
+                    lineBaseHeights.Clear();
                     ArrayPool<Vector2>.Shared.Return(layoutPositions);
                     ArrayPool<int>.Shared.Return(rowIndices);
                 }

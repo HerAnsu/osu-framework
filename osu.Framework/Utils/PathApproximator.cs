@@ -2,9 +2,11 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics.Tensors;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Primitives;
 using osuTK;
 
@@ -105,38 +107,45 @@ namespace osu.Framework.Utils
             // <a href="https://en.wikipedia.org/wiki/Depth-first_search">Depth-first search</a>
             // over the tree resulting from the subdivisions we make.)
 
-            var subdivisionBuffer1 = new Vector2[degree + 1];
-            var subdivisionBuffer2 = new Vector2[degree * 2 + 1];
+            var subdivisionBuffer1 = ArrayPool<Vector2>.Shared.Rent(degree + 1);
+            var subdivisionBuffer2 = ArrayPool<Vector2>.Shared.Rent(degree * 2 + 1);
 
             Vector2[] leftChild = subdivisionBuffer2;
 
-            while (toFlatten.Count > 0)
+            try
             {
-                Vector2[] parent = toFlatten.Pop();
-
-                if (bezierIsFlatEnough(parent))
+                while (toFlatten.Count > 0)
                 {
-                    // If the control points we currently operate on are sufficiently "flat", we use
-                    // an extension to De Casteljau's algorithm to obtain a piecewise-linear approximation
-                    // of the bezier curve represented by our control points, consisting of the same amount
-                    // of points as there are control points.
-                    bezierApproximate(parent, output, subdivisionBuffer1, subdivisionBuffer2, degree + 1);
+                    Vector2[] parent = toFlatten.Pop();
 
-                    freeBuffers.Push(parent);
-                    continue;
+                    if (bezierIsFlatEnough(parent))
+                    {
+                        // If the control points we currently operate on are sufficiently "flat", we use
+                        // an extension to De Casteljau's algorithm to obtain a piecewise-linear approximation
+                        // of the bezier curve represented by our control points, consisting of the same amount
+                        // of points as there are control points.
+                        bezierApproximate(parent, output, subdivisionBuffer1, subdivisionBuffer2, degree + 1);
+
+                        freeBuffers.Push(parent);
+                        continue;
+                    }
+
+                    // If we do not yet have a sufficiently "flat" (in other words, detailed) approximation we keep
+                    // subdividing the curve we are currently operating on.
+                    Vector2[] rightChild = freeBuffers.Count > 0 ? freeBuffers.Pop() : new Vector2[degree + 1];
+                    bezierSubdivide(parent, leftChild, rightChild, subdivisionBuffer1, degree + 1);
+
+                    // We re-use the buffer of the parent for one of the children, so that we save one allocation per iteration.
+                    Array.Copy(leftChild, parent, degree + 1);
+
+                    toFlatten.Push(rightChild);
+                    toFlatten.Push(parent);
                 }
-
-                // If we do not yet have a sufficiently "flat" (in other words, detailed) approximation we keep
-                // subdividing the curve we are currently operating on.
-                Vector2[] rightChild = freeBuffers.Count > 0 ? freeBuffers.Pop() : new Vector2[degree + 1];
-                bezierSubdivide(parent, leftChild, rightChild, subdivisionBuffer1, degree + 1);
-
-                // We re-use the buffer of the parent for one of the children, so that we save one allocation per iteration.
-                for (int i = 0; i < degree + 1; ++i)
-                    parent[i] = leftChild[i];
-
-                toFlatten.Push(rightChild);
-                toFlatten.Push(parent);
+            }
+            finally
+            {
+                ArrayPool<Vector2>.Shared.Return(subdivisionBuffer1);
+                ArrayPool<Vector2>.Shared.Return(subdivisionBuffer2);
             }
 
             output.Add(controlPoints[pointCount]);
@@ -150,6 +159,7 @@ namespace osu.Framework.Utils
         public static List<Vector2> CatmullToPiecewiseLinear(ReadOnlySpan<Vector2> controlPoints)
         {
             var result = new List<Vector2>((controlPoints.Length - 1) * catmull_detail * 2);
+            const float inv_detail = 1f / catmull_detail;
 
             for (int i = 0; i < controlPoints.Length - 1; i++)
             {
@@ -158,10 +168,29 @@ namespace osu.Framework.Utils
                 var v3 = i < controlPoints.Length - 1 ? controlPoints[i + 1] : v2 + v2 - v1;
                 var v4 = i < controlPoints.Length - 2 ? controlPoints[i + 2] : v3 + v3 - v2;
 
-                for (int c = 0; c < catmull_detail; c++)
+                // Precompute cubic polynomial coefficients once per segment and evaluate via Horner's method,
+                // reusing each endpoint as the next segment's start point (halves evaluations).
+                float aX = 2f * v2.X;
+                float aY = 2f * v2.Y;
+                float bX = -v1.X + v3.X;
+                float bY = -v1.Y + v3.Y;
+                float cX = 2f * v1.X - 5f * v2.X + 4f * v3.X - v4.X;
+                float cY = 2f * v1.Y - 5f * v2.Y + 4f * v3.Y - v4.Y;
+                float dX = -v1.X + 3f * v2.X - 3f * v3.X + v4.X;
+                float dY = -v1.Y + 3f * v2.Y - 3f * v3.Y + v4.Y;
+
+                Vector2 prev = v2;
+
+                for (int c = 1; c <= catmull_detail; c++)
                 {
-                    result.Add(catmullFindPoint(ref v1, ref v2, ref v3, ref v4, (float)c / catmull_detail));
-                    result.Add(catmullFindPoint(ref v1, ref v2, ref v3, ref v4, (float)(c + 1) / catmull_detail));
+                    float t = c * inv_detail;
+                    Vector2 next = new Vector2(
+                        0.5f * (aX + t * (bX + t * (cX + t * dX))),
+                        0.5f * (aY + t * (bY + t * (cY + t * dY))));
+
+                    result.Add(prev);
+                    result.Add(next);
+                    prev = next;
                 }
             }
 
@@ -187,12 +216,30 @@ namespace osu.Framework.Utils
 
             List<Vector2> output = new List<Vector2>(amountPoints);
 
-            for (int i = 0; i < amountPoints; ++i)
+            // Advance around the arc using double-precision rotation recurrence (2 SinCos calls total instead of 2*N trig calls).
+            double stepAngle = pr.Direction * pr.ThetaRange / (amountPoints - 1);
+            (double sinStep, double cosStep) = Math.SinCos(stepAngle);
+            (double sinCurr, double cosCurr) = Math.SinCos(pr.ThetaStart);
+
+            float radius = pr.Radius;
+            float cx = pr.Centre.X;
+            float cy = pr.Centre.Y;
+
+            output.Add(new Vector2(cx + (float)cosCurr * radius, cy + (float)sinCurr * radius));
+
+            for (int i = 1; i < amountPoints - 1; ++i)
             {
-                double fract = (double)i / (amountPoints - 1);
-                double theta = pr.ThetaStart + pr.Direction * fract * pr.ThetaRange;
-                Vector2 o = new Vector2((float)Math.Cos(theta), (float)Math.Sin(theta)) * pr.Radius;
-                output.Add(pr.Centre + o);
+                double nextCos = cosCurr * cosStep - sinCurr * sinStep;
+                double nextSin = sinCurr * cosStep + cosCurr * sinStep;
+                cosCurr = nextCos;
+                sinCurr = nextSin;
+                output.Add(new Vector2(cx + (float)cosCurr * radius, cy + (float)sinCurr * radius));
+            }
+
+            if (amountPoints > 1)
+            {
+                (double sinEnd, double cosEnd) = Math.SinCos(pr.ThetaStart + pr.Direction * pr.ThetaRange);
+                output.Add(new Vector2(cx + (float)cosEnd * radius, cy + (float)sinEnd * radius));
             }
 
             return output;
@@ -211,11 +258,13 @@ namespace osu.Framework.Utils
 
             // We find the bounding box using the end-points, as well as
             // each 90 degree angle inside the range of the arc
-            List<Vector2> points = new List<Vector2>
-            {
-                controlPoints[0],
-                controlPoints[2]
-            };
+            Vector2 p0 = controlPoints[0];
+            Vector2 p2 = controlPoints[2];
+
+            float minX = MathF.Min(p0.X, p2.X);
+            float minY = MathF.Min(p0.Y, p2.Y);
+            float maxX = MathF.Max(p0.X, p2.X);
+            float maxY = MathF.Max(p0.Y, p2.Y);
 
             const double right_angle = Math.PI / 2;
             double step = right_angle * pr.Direction;
@@ -235,14 +284,15 @@ namespace osu.Framework.Utils
                 if (Precision.DefinitelyBigger((angle - pr.ThetaEnd) * pr.Direction, 0))
                     break;
 
-                Vector2 o = new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * pr.Radius;
-                points.Add(pr.Centre + o);
-            }
+                (double sin, double cos) = Math.SinCos(angle);
+                float px = pr.Centre.X + (float)cos * pr.Radius;
+                float py = pr.Centre.Y + (float)sin * pr.Radius;
 
-            float minX = points.Min(p => p.X);
-            float minY = points.Min(p => p.Y);
-            float maxX = points.Max(p => p.X);
-            float maxY = points.Max(p => p.Y);
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+            }
 
             return new RectangleF(minX, minY, maxX - minX, maxY - minY);
         }
@@ -430,6 +480,9 @@ namespace osu.Framework.Utils
             float[,] grad = new float[2, numControlPoints];
             float[] distanceDistribution = new float[numTestPoints];
 
+            float b1Pow = 1f;
+            float b2Pow = 1f;
+
             for (int step = 0; step < maxIterations; step++)
             {
                 matmul(controlPoints, weights, points);
@@ -453,7 +506,9 @@ namespace osu.Framework.Utils
                 matLerp(grad, m, b1, m);
                 matProduct(grad, grad, grad);
                 matLerp(grad, v, b2, v);
-                adamUpdate(controlPoints, m, v, step, learningRate, b1, b2);
+                b1Pow *= b1;
+                b2Pow *= b2;
+                adamUpdate(controlPoints, m, v, b1Pow, b2Pow, learningRate);
             }
 
             // Convert the resulting control points array
@@ -467,11 +522,11 @@ namespace osu.Framework.Utils
             return result;
         }
 
-        private static void adamUpdate(float[,] parameters, float[,] m, float[,] v, int step, float learningRate, float b1, float b2)
+        private static void adamUpdate(float[,] parameters, float[,] m, float[,] v, float b1Pow, float b2Pow, float learningRate)
         {
             const float epsilon = 1E-8f;
-            float mMult = 1 / (1 - MathF.Pow(b1, step + 1));
-            float vMult = 1 / (1 - MathF.Pow(b2, step + 1));
+            float stepSize = learningRate / (1 - b1Pow);
+            float vMult = 1 / (1 - b2Pow);
             int m0 = m.GetLength(0);
             int m1 = m.GetLength(1);
 
@@ -479,9 +534,8 @@ namespace osu.Framework.Utils
             {
                 for (int j = 0; j < m1; j++)
                 {
-                    float mCorr = m[i, j] * mMult;
                     float vCorr = v[i, j] * vMult;
-                    parameters[i, j] -= learningRate * mCorr / (MathF.Sqrt(vCorr) + epsilon);
+                    parameters[i, j] -= stepSize * m[i, j] / (MathF.Sqrt(vCorr) + epsilon);
                 }
             }
         }
@@ -542,15 +596,17 @@ namespace osu.Framework.Utils
             int n = mat2.GetLength(0);
             int p = mat1.GetLength(1);
 
-            for (int i = 0; i < m; i++)
+            fixed (float* mat1P = mat1, mat2P = mat2, resultP = result)
             {
-                for (int j = 0; j < n; j++)
+                for (int i = 0; i < m; i++)
                 {
-                    fixed (float* mat1P = mat1, mat2P = mat2)
+                    var span1 = new ReadOnlySpan<float>(mat1P + i * p, p);
+                    float* resRow = resultP + i * n;
+
+                    for (int j = 0; j < n; j++)
                     {
-                        var span1 = new Span<float>(mat1P + i * p, p);
-                        var span2 = new Span<float>(mat2P + j * p, p);
-                        result[i, j] = TensorPrimitives.Dot(span1, span2);
+                        var span2 = new ReadOnlySpan<float>(mat2P + j * p, p);
+                        resRow[j] = TensorPrimitives.Dot(span1, span2);
                     }
                 }
             }
@@ -582,7 +638,9 @@ namespace osu.Framework.Utils
 
             for (int i = 1; i < m; i++)
             {
-                float dist = MathF.Sqrt(MathF.Pow(points[0, i] - points[0, i - 1], 2) + MathF.Pow(points[1, i] - points[1, i - 1], 2));
+                float dx = points[0, i] - points[0, i - 1];
+                float dy = points[1, i] - points[1, i - 1];
+                float dist = MathF.Sqrt(dx * dx + dy * dy);
                 accumulator += dist + regularizingFactor;
                 result[i] = accumulator;
             }
@@ -828,11 +886,21 @@ namespace osu.Framework.Utils
         /// </summary>
         /// <param name="controlPoints">The control points to check for flatness.</param>
         /// <returns>Whether the control points are flat enough.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool bezierIsFlatEnough(Vector2[] controlPoints)
         {
+            const float tolerance_sq = BEZIER_TOLERANCE * BEZIER_TOLERANCE * 4;
+
             for (int i = 1; i < controlPoints.Length - 1; i++)
             {
-                if ((controlPoints[i - 1] - 2 * controlPoints[i] + controlPoints[i + 1]).LengthSquared > BEZIER_TOLERANCE * BEZIER_TOLERANCE * 4)
+                Vector2 prev = controlPoints[i - 1];
+                Vector2 curr = controlPoints[i];
+                Vector2 next = controlPoints[i + 1];
+
+                float dx = prev.X - 2f * curr.X + next.X;
+                float dy = prev.Y - 2f * curr.Y + next.Y;
+
+                if (dx * dx + dy * dy > tolerance_sq)
                     return false;
             }
 
@@ -852,17 +920,16 @@ namespace osu.Framework.Utils
         private static void bezierSubdivide(Vector2[] controlPoints, Vector2[] l, Vector2[] r, Vector2[] subdivisionBuffer, int count)
         {
             Vector2[] midpoints = subdivisionBuffer;
-
-            for (int i = 0; i < count; ++i)
-                midpoints[i] = controlPoints[i];
+            Array.Copy(controlPoints, midpoints, count);
 
             for (int i = 0; i < count; i++)
             {
                 l[i] = midpoints[0];
                 r[count - i - 1] = midpoints[count - i - 1];
 
-                for (int j = 0; j < count - i - 1; j++)
-                    midpoints[j] = (midpoints[j] + midpoints[j + 1]) / 2;
+                int innerEnd = count - i - 1;
+                for (int j = 0; j < innerEnd; j++)
+                    midpoints[j] = (midpoints[j] + midpoints[j + 1]) * 0.5f;
             }
         }
 

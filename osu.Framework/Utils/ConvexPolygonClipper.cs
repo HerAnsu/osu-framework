@@ -79,13 +79,17 @@ namespace osu.Framework.Utils
                 ? origClipVertices
                 : getNormalised(origClipVertices, clipBuffer, false);
 
-            // Number of vertices in the buffer that need to be tested against
-            // This becomes the number of vertices in the resulting polygon after each clipping iteration
+            // Number of vertices in the active buffer that need to be tested against.
+            // Ping-pong between buffer and a single stackalloc scratch span to avoid per-edge stackalloc and full-buffer CopyTo.
             int inputCount = subjectVertices.Length;
             int validClipEdges = 0;
 
+            Span<Vector2> scratch = stackalloc Vector2[buffer.Length];
+            bool dataInScratch = false;
+
             // Process the clip edge connecting the last vertex to the first vertex
-            inputCount = processClipEdge(new Line(clipVertices[^1], clipVertices[0]), buffer, inputCount, ref validClipEdges);
+            if (processClipEdge(clipVertices[^1], clipVertices[0], buffer, scratch, ref inputCount, ref validClipEdges))
+                dataInScratch = true;
 
             // Process all other edges
             for (int c = 1; c < clipVertices.Length; c++)
@@ -93,59 +97,74 @@ namespace osu.Framework.Utils
                 if (inputCount == 0)
                     break;
 
-                inputCount = processClipEdge(new Line(clipVertices[c - 1], clipVertices[c]), buffer, inputCount, ref validClipEdges);
+                bool swapped = dataInScratch
+                    ? processClipEdge(clipVertices[c - 1], clipVertices[c], scratch, buffer, ref inputCount, ref validClipEdges)
+                    : processClipEdge(clipVertices[c - 1], clipVertices[c], buffer, scratch, ref inputCount, ref validClipEdges);
+
+                if (swapped)
+                    dataInScratch = !dataInScratch;
             }
 
-            if (validClipEdges < 3)
+            if (validClipEdges < 3 || inputCount == 0)
                 return Span<Vector2>.Empty;
+
+            // If an odd number of valid clip edges ran, copy the final result back into the caller's buffer.
+            if (dataInScratch)
+                scratch.Slice(0, inputCount).CopyTo(buffer);
 
             return buffer.Slice(0, inputCount);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private int processClipEdge(in Line clipEdge, in Span<Vector2> buffer, in int inputCount, ref int validClipEdges)
+        private static bool processClipEdge(Vector2 clipStart, Vector2 clipEnd, ReadOnlySpan<Vector2> inputVertices, Span<Vector2> outputVertices, ref int count, ref int validClipEdges)
         {
-            if (clipEdge.EndPoint == clipEdge.StartPoint)
-                return inputCount;
+            if (clipEnd == clipStart)
+                return false;
 
             validClipEdges++;
 
-            // Temporary storage for the vertices from the buffer as the buffer gets altered
-            Span<Vector2> inputVertices = stackalloc Vector2[buffer.Length];
-
-            // Store the original vertices (buffer will get altered)
-            buffer.CopyTo(inputVertices);
+            float clipDirX = clipEnd.X - clipStart.X;
+            float clipDirY = clipEnd.Y - clipStart.Y;
+            float clipStartX = clipStart.X;
+            float clipStartY = clipStart.Y;
 
             int outputCount = 0;
 
-            // Process the edge connecting the last vertex with the first vertex
-            outputVertices(ref inputVertices[inputCount - 1], ref inputVertices[0], clipEdge, buffer, ref outputCount);
+            Vector2 prev = inputVertices[count - 1];
+            float prevDist = clipDirX * (prev.Y - clipStartY) - clipDirY * (prev.X - clipStartX);
+            bool prevInside = prevDist < 0;
 
-            // Process all other vertices
-            for (int i = 1; i < inputCount; i++)
-                outputVertices(ref inputVertices[i - 1], ref inputVertices[i], clipEdge, buffer, ref outputCount);
-
-            return outputCount;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void outputVertices(ref Vector2 startVertex, ref Vector2 endVertex, in Line clipEdge, in Span<Vector2> buffer, ref int bufferIndex)
-        {
-            if (endVertex.InRightHalfPlaneOf(clipEdge))
+            for (int i = 0; i < count; i++)
             {
-                if (!startVertex.InRightHalfPlaneOf(clipEdge))
+                Vector2 curr = inputVertices[i];
+                float currDist = clipDirX * (curr.Y - clipStartY) - clipDirY * (curr.X - clipStartX);
+                bool currInside = currDist < 0;
+
+                if (currInside)
                 {
-                    clipEdge.TryIntersectWith(ref startVertex, ref endVertex, out float t);
-                    buffer[bufferIndex++] = clipEdge.At(t);
+                    if (!prevInside)
+                    {
+                        float denom = prevDist - currDist;
+                        float u = denom != 0 ? prevDist / denom : 0f;
+                        outputVertices[outputCount++] = new Vector2(prev.X + (curr.X - prev.X) * u, prev.Y + (curr.Y - prev.Y) * u);
+                    }
+
+                    outputVertices[outputCount++] = curr;
+                }
+                else if (prevInside)
+                {
+                    float denom = prevDist - currDist;
+                    float u = denom != 0 ? prevDist / denom : 0f;
+                    outputVertices[outputCount++] = new Vector2(prev.X + (curr.X - prev.X) * u, prev.Y + (curr.Y - prev.Y) * u);
                 }
 
-                buffer[bufferIndex++] = endVertex;
+                prev = curr;
+                prevDist = currDist;
+                prevInside = currInside;
             }
-            else if (startVertex.InRightHalfPlaneOf(clipEdge))
-            {
-                clipEdge.TryIntersectWith(ref startVertex, ref endVertex, out float t);
-                buffer[bufferIndex++] = clipEdge.At(t);
-            }
+
+            count = outputCount;
+            return true;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

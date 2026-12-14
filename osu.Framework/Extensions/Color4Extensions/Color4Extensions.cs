@@ -4,17 +4,22 @@
 using osuTK.Graphics;
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace osu.Framework.Extensions.Color4Extensions
 {
     public static class Color4Extensions
     {
         public const double GAMMA = 2.4;
+        private const float gamma_f = 2.4f;
+        private const float inv_gamma_f = 1.0f / 2.4f;
+        private const double inv_gamma_d = 1.0 / 2.4;
 
         // ToLinear is quite a hot path in the game.
         // MathF.Pow performs way faster than Math.Pow, however on Windows it lacks a fast path for x == 1.
         // Given passing color == 1 (White or Transparent) is very common, a fast path for 1 is added.
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double ToLinear(double color)
         {
             if (color == 1)
@@ -23,47 +28,70 @@ namespace osu.Framework.Extensions.Color4Extensions
             return color <= 0.04045 ? color / 12.92 : Math.Pow((color + 0.055) / 1.055, GAMMA);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float ToLinear(float color)
         {
             if (color == 1)
                 return 1;
 
-            return color <= 0.04045f ? color / 12.92f : MathF.Pow((color + 0.055f) / 1.055f, (float)GAMMA);
+            return color <= 0.04045f ? color / 12.92f : MathF.Pow((color + 0.055f) / 1.055f, gamma_f);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double ToSRGB(double color)
         {
             if (color == 1)
                 return 1;
 
-            return color < 0.0031308 ? 12.92 * color : 1.055 * Math.Pow(color, 1.0 / GAMMA) - 0.055;
+            return color < 0.0031308 ? 12.92 * color : 1.055 * Math.Pow(color, inv_gamma_d) - 0.055;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float ToSRGB(float color)
         {
             if (color == 1)
                 return 1;
 
-            return color < 0.0031308f ? 12.92f * color : 1.055f * MathF.Pow(color, 1.0f / (float)GAMMA) - 0.055f;
+            return color < 0.0031308f ? 12.92f * color : 1.055f * MathF.Pow(color, inv_gamma_f) - 0.055f;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Color4 Opacity(this Color4 color, float a) => new Color4(color.R, color.G, color.B, a);
 
-        public static Color4 Opacity(this Color4 color, byte a) => new Color4(color.R, color.G, color.B, a / 255f);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Color4 Opacity(this Color4 color, byte a) => new Color4(color.R, color.G, color.B, a * (1f / 255f));
 
-        public static Color4 ToLinear(this Color4 colour) =>
-            new Color4(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Color4 ToLinear(this Color4 colour)
+        {
+            if (colour.R == colour.G && colour.G == colour.B)
+            {
+                float l = ToLinear(colour.R);
+                return new Color4(l, l, l, colour.A);
+            }
+
+            return new Color4(
                 ToLinear(colour.R),
                 ToLinear(colour.G),
                 ToLinear(colour.B),
                 colour.A);
+        }
 
-        public static Color4 ToSRGB(this Color4 colour) =>
-            new Color4(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Color4 ToSRGB(this Color4 colour)
+        {
+            if (colour.R == colour.G && colour.G == colour.B)
+            {
+                float s = ToSRGB(colour.R);
+                return new Color4(s, s, s, colour.A);
+            }
+
+            return new Color4(
                 ToSRGB(colour.R),
                 ToSRGB(colour.G),
                 ToSRGB(colour.B),
                 colour.A);
+        }
 
         public static Color4 MultiplySRGB(Color4 first, Color4 second)
         {
