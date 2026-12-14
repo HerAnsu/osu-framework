@@ -37,8 +37,14 @@ namespace osu.Framework.Utils
             Vector2 b = controlPoints[1];
             Vector2 c = controlPoints[2];
 
+            float abX = b.X - a.X;
+            float abY = b.Y - a.Y;
+            float acX = c.X - a.X;
+            float acY = c.Y - a.Y;
+
             // If we have a degenerate triangle where a side-length is almost zero, then give up and fallback to a more numerically stable method.
-            if (Precision.AlmostEquals(0, (b.Y - a.Y) * (c.X - a.X) - (b.X - a.X) * (c.Y - a.Y)))
+            float cross = abY * acX - abX * acY;
+            if (Precision.AlmostEquals(0, cross))
             {
                 IsValid = false;
                 ThetaStart = 0;
@@ -50,14 +56,17 @@ namespace osu.Framework.Utils
             }
 
             // See: https://en.wikipedia.org/wiki/Circumscribed_circle#Cartesian_coordinates_2
-            float d = 2 * (a.X * (b - c).Y + b.X * (c - a).Y + c.X * (a - b).Y);
+            float bcY = b.Y - c.Y;
+            float cbX = c.X - b.X;
+
+            float invD = 1f / (2f * (a.X * bcY + b.X * acY - c.X * abY));
             float aSq = a.LengthSquared;
             float bSq = b.LengthSquared;
             float cSq = c.LengthSquared;
 
             Centre = new Vector2(
-                aSq * (b - c).Y + bSq * (c - a).Y + cSq * (a - b).Y,
-                aSq * (c - b).X + bSq * (a - c).X + cSq * (b - a).X) / d;
+                (aSq * bcY + bSq * acY - cSq * abY) * invD,
+                (aSq * cbX - bSq * acX + cSq * abX) * invD);
 
             Vector2 dA = a - Centre;
             Vector2 dC = c - Centre;
@@ -67,18 +76,15 @@ namespace osu.Framework.Utils
             ThetaStart = Math.Atan2(dA.Y, dA.X);
             double thetaEnd = Math.Atan2(dC.Y, dC.X);
 
-            while (thetaEnd < ThetaStart)
+            if (thetaEnd < ThetaStart)
                 thetaEnd += 2 * Math.PI;
 
             Direction = 1;
             ThetaRange = thetaEnd - ThetaStart;
 
             // Decide in which direction to draw the circle, depending on which side of
-            // AC B lies.
-            Vector2 orthoAtoC = c - a;
-            orthoAtoC = new Vector2(orthoAtoC.Y, -orthoAtoC.X);
-
-            if (Vector2.Dot(orthoAtoC, b - a) < 0)
+            // AC B lies (orthoAtoC = (acY, -acX), dot with (abX, abY) = acY * abX - acX * abY = -cross).
+            if (-cross < 0)
             {
                 Direction = -Direction;
                 ThetaRange = 2 * Math.PI - ThetaRange;

@@ -6,6 +6,7 @@
 using System;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using osuTK.Graphics;
 
 namespace osu.Framework.Graphics
@@ -227,13 +228,33 @@ namespace osu.Framework.Graphics
         /// Returns a new <see cref="Colour4"/> with an SRGB->Linear conversion applied
         /// to each of its chromatic components. Alpha is unchanged.
         /// </summary>
-        public Colour4 ToLinear() => new Colour4(toLinear(R), toLinear(G), toLinear(B), A);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Colour4 ToLinear()
+        {
+            if (R == G && G == B)
+            {
+                float l = toLinear(R);
+                return new Colour4(l, l, l, A);
+            }
+
+            return new Colour4(toLinear(R), toLinear(G), toLinear(B), A);
+        }
 
         /// <summary>
         /// Returns a new <see cref="Colour4"/> with a Linear->SRGB conversion applied
         /// to each of its chromatic components. Alpha is unchanged.
         /// </summary>
-        public Colour4 ToSRGB() => new Colour4(toSRGB(R), toSRGB(G), toSRGB(B), A);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Colour4 ToSRGB()
+        {
+            if (R == G && G == B)
+            {
+                float s = toSRGB(R);
+                return new Colour4(s, s, s, A);
+            }
+
+            return new Colour4(toSRGB(R), toSRGB(G), toSRGB(B), A);
+        }
 
         /// <summary>
         /// Returns the <see cref="Colour4"/> as a 32-bit unsigned integer in the format RGBA.
@@ -547,22 +568,25 @@ namespace osu.Framework.Graphics
             return new Vector4(hue, saturation, lightness, A);
         }
 
-        private const double gamma = 2.4;
+        private const float gamma_f = 2.4f;
+        private const float inv_gamma_f = 1.0f / 2.4f;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static float toLinear(float color)
         {
             if (color == 1)
                 return 1;
 
-            return color <= 0.04045f ? color / 12.92f : MathF.Pow((color + 0.055f) / 1.055f, (float)gamma);
+            return color <= 0.04045f ? color / 12.92f : MathF.Pow((color + 0.055f) / 1.055f, gamma_f);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static float toSRGB(float color)
         {
             if (color == 1)
                 return 1;
 
-            return color < 0.0031308f ? 12.92f * color : 1.055f * MathF.Pow(color, 1.0f / (float)gamma) - 0.055f;
+            return color < 0.0031308f ? 12.92f * color : 1.055f * MathF.Pow(color, inv_gamma_f) - 0.055f;
         }
 
         #endregion
