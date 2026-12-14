@@ -15,6 +15,8 @@ namespace osu.Framework.Audio
 
         private volatile AudioAdjustments? adjustments;
 
+        internal bool HasAdjustments => adjustments != null;
+
         protected internal AudioAdjustments Adjustments
         {
             get
@@ -113,10 +115,15 @@ namespace osu.Framework.Audio
         {
             base.Dispose(disposing);
 
-            AggregateVolume.UnbindAll();
-            AggregateBalance.UnbindAll();
-            AggregateFrequency.UnbindAll();
-            AggregateTempo.UnbindAll();
+            var adj = adjustments;
+
+            if (adj != null)
+            {
+                adj.AggregateVolume.UnbindAll();
+                adj.AggregateBalance.UnbindAll();
+                adj.AggregateFrequency.UnbindAll();
+                adj.AggregateTempo.UnbindAll();
+            }
         }
     }
 

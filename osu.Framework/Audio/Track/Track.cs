@@ -141,6 +141,8 @@ namespace osu.Framework.Audio.Track
 
         Task IAudioChannel.EnqueueAction(Action action) => EnqueueAction(action);
 
+        void IAudioChannel.EnqueueFireAndForget(Action action) => EnqueueFireAndForget(action);
+
         #endregion
     }
 }

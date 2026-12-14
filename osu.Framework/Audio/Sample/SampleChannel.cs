@@ -60,6 +60,8 @@ namespace osu.Framework.Audio.Sample
 
         Task IAudioChannel.EnqueueAction(Action action) => EnqueueAction(action);
 
+        void IAudioChannel.EnqueueFireAndForget(Action action) => EnqueueFireAndForget(action);
+
         #endregion
 
         public bool ManualFree { get; set; }

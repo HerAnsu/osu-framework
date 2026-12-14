@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using osu.Framework.Development;
 using osu.Framework.Platform;
 using osu.Framework.Statistics;
+using osu.Framework.Threading;
 
 namespace osu.Framework.Audio
 {
@@ -22,6 +23,13 @@ namespace osu.Framework.Audio
         /// Audio operations will be run on a separate dedicated thread, so we need to schedule any audio API calls using this queue.
         /// </summary>
         protected ConcurrentQueue<Task> PendingActions = new ConcurrentQueue<Task>();
+
+        /// <summary>
+        /// Unified FIFO queue holding either <see cref="Action"/> (fire-and-forget, zero Task allocation) or <see cref="Task"/> entries.
+        /// </summary>
+        private readonly ConcurrentQueue<object> orderedActions = new ConcurrentQueue<object>();
+
+        internal bool HasPendingActions => !orderedActions.IsEmpty || !PendingActions.IsEmpty;
 
         private bool acceptingActions = true;
 
@@ -36,7 +44,9 @@ namespace osu.Framework.Audio
         /// </summary>
         /// <param name="action">The action to perform.</param>
         /// <returns>A task which can be used for continuation logic. May return a <see cref="Task.CompletedTask"/> if called while already on the audio thread.</returns>
-        protected Task EnqueueAction(Action action)
+        protected Task EnqueueAction(Action action) => EnqueueAction(action, isUrgent: false);
+
+        internal Task EnqueueAction(Action action, bool isUrgent)
         {
             if (CanPerformInline)
             {
@@ -49,8 +59,33 @@ namespace osu.Framework.Audio
                 return Task.CompletedTask;
 
             var task = new Task(action);
-            PendingActions.Enqueue(task);
+            orderedActions.Enqueue(task);
+
+            if (isUrgent)
+                AudioThread.SignalUrgentAudioWork();
+
             return task;
+        }
+
+        /// <summary>
+        /// Enqueues a fire-and-forget action on the audio thread without allocating a <see cref="Task"/>.
+        /// Preserves strict FIFO ordering with <see cref="EnqueueAction(Action)"/>.
+        /// </summary>
+        internal void EnqueueFireAndForget(Action action, bool isUrgent = false)
+        {
+            if (CanPerformInline)
+            {
+                action();
+                return;
+            }
+
+            if (!acceptingActions)
+                return;
+
+            orderedActions.Enqueue(action);
+
+            if (isUrgent)
+                AudioThread.SignalUrgentAudioWork();
         }
 
         /// <summary>
@@ -76,16 +111,39 @@ namespace osu.Framework.Audio
 
             ObjectDisposedException.ThrowIf(IsDisposed, this);
 
-            FrameStatistics.Add(StatisticsCounterType.TasksRun, PendingActions.Count);
             FrameStatistics.Increment(StatisticsCounterType.Components);
 
-            while (!IsDisposed && PendingActions.TryDequeue(out Task task))
-            {
-                task.RunSynchronously();
+            int tasksRun = 0;
 
-                if (task.Exception != null)
-                    ExceptionDispatchInfo.Throw(task.Exception);
+            while (!IsDisposed && orderedActions.TryDequeue(out object entry))
+            {
+                tasksRun++;
+
+                if (entry is Action action)
+                {
+                    action();
+                }
+                else
+                {
+                    var task = (Task)entry;
+                    task.RunSynchronously();
+
+                    if (task.Exception != null)
+                        ExceptionDispatchInfo.Throw(task.Exception);
+                }
             }
+
+            while (!IsDisposed && PendingActions.TryDequeue(out Task legacyTask))
+            {
+                tasksRun++;
+                legacyTask.RunSynchronously();
+
+                if (legacyTask.Exception != null)
+                    ExceptionDispatchInfo.Throw(legacyTask.Exception);
+            }
+
+            if (tasksRun > 0)
+                FrameStatistics.Add(StatisticsCounterType.TasksRun, tasksRun);
 
             if (!IsDisposed)
                 UpdateState();
@@ -117,7 +175,7 @@ namespace osu.Framework.Audio
         public void Dispose()
         {
             acceptingActions = false;
-            PendingActions.Enqueue(new Task(() => Dispose(true)));
+            orderedActions.Enqueue((Action)(() => Dispose(true)));
 
             GC.SuppressFinalize(this);
         }

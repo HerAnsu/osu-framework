@@ -29,7 +29,7 @@ namespace osu.Framework.Audio.Mixing
 
         public void Add(IAudioChannel channel)
         {
-            channel.EnqueueAction(() =>
+            channel.EnqueueFireAndForget(() =>
             {
                 if (channel.Mixer == this)
                     return;
@@ -62,7 +62,7 @@ namespace osu.Framework.Audio.Mixing
             if (returnToDefault && fallbackMixer == null)
                 return;
 
-            channel.EnqueueAction(() =>
+            channel.EnqueueFireAndForget(() =>
             {
                 if (channel.Mixer != this)
                     return;

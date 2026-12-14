@@ -129,13 +129,13 @@ namespace osu.Framework.Audio.Sample
             // Bring this channel alive, allowing it to receive updates.
             base.Play();
 
-            EnqueueAction(() =>
+            EnqueueFireAndForget(() =>
             {
                 if (playInternal())
                     playing = true;
 
                 enqueuedPlaybackStart = false;
-            });
+            }, isUrgent: true);
         }
 
         public override void Stop()
@@ -144,11 +144,11 @@ namespace osu.Framework.Audio.Sample
 
             base.Stop();
 
-            EnqueueAction(() =>
+            EnqueueFireAndForget(() =>
             {
                 stopInternal();
                 playing = false;
-            });
+            }, isUrgent: true);
         }
 
         internal override void OnStateChanged()
@@ -192,13 +192,13 @@ namespace osu.Framework.Audio.Sample
                 bassMixer.ChannelPause(this);
         }
 
-        private void setLoopFlag(bool value) => EnqueueAction(() =>
+        private void setLoopFlag(bool value) => EnqueueFireAndForget(() =>
         {
             if (hasChannel)
                 Bass.ChannelFlags(channel, value ? BassFlags.Loop : BassFlags.Default, BassFlags.Loop);
         });
 
-        private void ensureChannel() => EnqueueAction(() =>
+        private void ensureChannel() => EnqueueFireAndForget(() =>
         {
             if (hasChannel)
                 return;
@@ -216,7 +216,8 @@ namespace osu.Framework.Audio.Sample
             if (!hasChannel)
                 return;
 
-            setLoopFlag(Looping);
+            if (Looping)
+                setLoopFlag(true);
 
             relativeFrequencyHandler.SetChannel(channel);
         });

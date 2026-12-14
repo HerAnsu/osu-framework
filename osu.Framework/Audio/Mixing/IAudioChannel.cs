@@ -27,5 +27,10 @@ namespace osu.Framework.Audio.Mixing
         /// <param name="action">The action to perform.</param>
         /// <returns>A task which can be used for continuation logic. May return a <see cref="Task.CompletedTask"/> if called while already on the audio thread.</returns>
         internal Task EnqueueAction(Action action);
+
+        /// <summary>
+        /// Enqueues a fire-and-forget action to be performed on the audio thread as part of this channel without allocating a <see cref="Task"/>.
+        /// </summary>
+        internal void EnqueueFireAndForget(Action action);
     }
 }

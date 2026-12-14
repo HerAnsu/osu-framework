@@ -43,10 +43,10 @@ namespace osu.Framework.Audio.Mixing.Bass
             : base(fallbackMixer, identifier)
         {
             this.manager = manager;
-            EnqueueAction(createMixer);
+            EnqueueFireAndForget(createMixer);
         }
 
-        public override void AddEffect(IEffectParameter effect, int priority = 0) => EnqueueAction(() =>
+        public override void AddEffect(IEffectParameter effect, int priority = 0) => EnqueueFireAndForget(() =>
         {
             if (activeEffects.ContainsKey(effect))
                 return;
@@ -57,7 +57,7 @@ namespace osu.Framework.Audio.Mixing.Bass
             activeEffects[effect] = handle;
         });
 
-        public override void RemoveEffect(IEffectParameter effect) => EnqueueAction(() =>
+        public override void RemoveEffect(IEffectParameter effect) => EnqueueFireAndForget(() =>
         {
             if (!activeEffects.Remove(effect, out int handle))
                 return;
@@ -65,7 +65,7 @@ namespace osu.Framework.Audio.Mixing.Bass
             ManagedBass.Bass.ChannelRemoveFX(Handle, handle);
         });
 
-        public override void UpdateEffect(IEffectParameter effect) => EnqueueAction(() =>
+        public override void UpdateEffect(IEffectParameter effect) => EnqueueFireAndForget(() =>
         {
             if (!activeEffects.TryGetValue(effect, out int handle))
                 return;

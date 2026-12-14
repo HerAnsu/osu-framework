@@ -16,7 +16,7 @@ namespace osu.Framework.Audio
 
         public void AddItem(T item)
         {
-            EnqueueAction(delegate
+            EnqueueFireAndForget(delegate
             {
                 if (Items.Contains(item)) return;
 
@@ -30,7 +30,7 @@ namespace osu.Framework.Audio
 
         public void RemoveItem(T item)
         {
-            EnqueueAction(() =>
+            EnqueueFireAndForget(() =>
             {
                 if (!Items.Contains(item)) return;
 
@@ -46,8 +46,11 @@ namespace osu.Framework.Audio
 
         internal virtual void UpdateDevice(int deviceIndex)
         {
-            foreach (var item in Items.OfType<IBassAudio>())
-                item.UpdateDevice(deviceIndex);
+            for (int i = 0; i < Items.Count; i++)
+            {
+                if (Items[i] is IBassAudio bassItem)
+                    bassItem.UpdateDevice(deviceIndex);
+            }
         }
 
         protected override void UpdateChildren()

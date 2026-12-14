@@ -20,6 +20,9 @@ namespace osu.Framework.Threading
 {
     public class AudioThread : GameThread
     {
+        private static readonly Lock active_threads_lock = new Lock();
+        private static AudioThread[] active_threads = Array.Empty<AudioThread>();
+
         public AudioThread()
             : base(name: "Audio")
         {
@@ -27,10 +30,57 @@ namespace osu.Framework.Threading
             PreloadBass();
         }
 
+        internal static void SignalUrgentAudioWork()
+        {
+            AudioThread[] threads = Volatile.Read(ref active_threads);
+
+            for (int i = 0; i < threads.Length; i++)
+                threads[i].Clock.SignalWake();
+        }
+
+        private static void registerActiveThread(AudioThread thread)
+        {
+            lock (active_threads_lock)
+            {
+                if (Array.IndexOf(active_threads, thread) >= 0)
+                    return;
+
+                var updated = new AudioThread[active_threads.Length + 1];
+                Array.Copy(active_threads, updated, active_threads.Length);
+                updated[^1] = thread;
+                Volatile.Write(ref active_threads, updated);
+            }
+        }
+
+        private static void unregisterActiveThread(AudioThread thread)
+        {
+            lock (active_threads_lock)
+            {
+                int index = Array.IndexOf(active_threads, thread);
+                if (index < 0)
+                    return;
+
+                if (active_threads.Length == 1)
+                {
+                    Volatile.Write(ref active_threads, Array.Empty<AudioThread>());
+                    return;
+                }
+
+                var updated = new AudioThread[active_threads.Length - 1];
+                if (index > 0)
+                    Array.Copy(active_threads, 0, updated, 0, index);
+                if (index < active_threads.Length - 1)
+                    Array.Copy(active_threads, index + 1, updated, index, active_threads.Length - index - 1);
+                Volatile.Write(ref active_threads, updated);
+            }
+        }
+
         public override bool IsCurrent => ThreadSafety.IsAudioThread;
 
         protected sealed override void OnInitialize()
         {
+            registerActiveThread(this);
+
             if (OperatingSystem.IsWindows())
                 Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
         }
@@ -62,6 +112,8 @@ namespace osu.Framework.Threading
 
         private void onNewFrame()
         {
+            Clock.ResetPendingWake();
+
             if (frameCount++ % 1000 == 0)
                 cpu_usage.Value = Bass.CPUUsage;
 
@@ -98,6 +150,8 @@ namespace osu.Framework.Threading
 
         protected override void OnExit()
         {
+            unregisterActiveThread(this);
+
             base.OnExit();
 
             lock (managers)

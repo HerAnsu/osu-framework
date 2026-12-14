@@ -77,7 +77,7 @@ namespace osu.Framework.Timing
                                          && consecutiveImmediateWakeups <= 8;
 
             bool wakeOnInput = isMultiThreadedActive && ThreadSafety.IsInputThread;
-            bool wakeOnSignal = isMultiThreadedActive && ThreadSafety.IsUpdateThread;
+            bool wakeOnSignal = isMultiThreadedActive && (ThreadSafety.IsUpdateThread || ThreadSafety.IsAudioThread);
 
             TimeSlept = sleepAndUpdateCurrent(Math.Max(0, excessFrameTime + accumulatedSleepError), wakeOnInput, wakeOnSignal, out bool wokenEarly);
 

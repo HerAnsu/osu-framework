@@ -243,7 +243,7 @@ namespace osu.Framework.Audio.Track
             {
                 stopInternal();
                 isRunning = isPlayed = false;
-            });
+            }, isUrgent: true);
         }
 
         private void stopInternal()
@@ -273,7 +273,7 @@ namespace osu.Framework.Audio.Track
         {
             if (startInternal())
                 isRunning = isPlayed = true;
-        });
+        }, isUrgent: true);
 
         private bool startInternal()
         {
@@ -311,7 +311,7 @@ namespace osu.Framework.Audio.Track
             double conservativeLength = Length == 0 ? double.MaxValue : lastSeekablePosition;
             double conservativeClamped = Math.Clamp(seek, 0, conservativeLength);
 
-            await EnqueueAction(() => seekInternal(seek)).ConfigureAwait(false);
+            await EnqueueAction(() => seekInternal(seek), isUrgent: true).ConfigureAwait(false);
 
             return conservativeClamped == seek;
         }
