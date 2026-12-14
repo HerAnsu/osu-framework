@@ -214,9 +214,9 @@ namespace osu.Framework.Graphics.Lines
         {
             var localPos = ToLocalSpace(screenSpacePos);
             float pathRadiusSquared = PathRadius * PathRadius;
-            var segs = segments;
+            ReadOnlySpan<Line> segs = CollectionsMarshal.AsSpan(segments);
 
-            for (int i = 0; i < segs.Count; i++)
+            for (int i = 0; i < segs.Length; i++)
             {
                 if (segs[i].DistanceSquaredToPoint(localPos) <= pathRadiusSquared)
                     return true;

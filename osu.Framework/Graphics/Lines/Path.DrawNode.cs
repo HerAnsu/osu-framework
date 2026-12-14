@@ -20,6 +20,7 @@ namespace osu.Framework.Graphics.Lines
         private class PathDrawNode : DrawNode
         {
             private const float precision = 0.01f; // Smallest allowed segment length. Used for segment reduction algorithm.
+            private const float precision_squared = precision * precision;
 
             protected new Path Source => (Path)base.Source;
 
@@ -42,7 +43,7 @@ namespace osu.Framework.Graphics.Lines
                 base.ApplyState();
 
                 segments.Clear();
-                segments.AddRange(Source.segments);
+                segments.AddRange(CollectionsMarshal.AsSpan(Source.segments));
 
                 radius = Source.PathRadius;
                 pathShader = Source.pathShader;
@@ -101,17 +102,18 @@ namespace osu.Framework.Graphics.Lines
             /// Modifies provided segment to create visually continuous path and draws it to the screen.
             /// </summary>
             /// <param name="segmentToDraw">The segment to be drawn.</param>
+            /// <param name="dir">Precomputed direction vector of <paramref name="segmentToDraw"/>.</param>
+            /// <param name="lengthSquared">Precomputed squared length of <paramref name="dir"/>.</param>
             /// <param name="prevSegmentDirection">Direction of a previous segment. Used to compute angle between segments.</param>
             /// <param name="location">Position of the segment's start point relative to the previous segment.</param>
             /// <param name="endCap">Whether end cap of this segment must be drawn.</param>
-            private void drawSegment(Line segmentToDraw, Vector2 prevSegmentDirection, SegmentStartLocation location, bool endCap)
+            private void drawSegment(Line segmentToDraw, Vector2 dir, float lengthSquared, Vector2 prevSegmentDirection, SegmentStartLocation location, bool endCap)
             {
-                Vector2 dir = segmentToDraw.Direction;
-                float lengthSquared = dir.X * dir.X + dir.Y * dir.Y;
-                Vector2 dirNorm = lengthSquared < precision * precision ? Vector2.UnitX : (dir / MathF.Sqrt(lengthSquared));
-                Vector2 thicknessOffset = new Vector2(-dirNorm.Y, dirNorm.X) * radius;
+                Vector2 capOffset = lengthSquared < precision_squared
+                    ? new Vector2(radius, 0f)
+                    : dir * (radius / MathF.Sqrt(lengthSquared));
+                Vector2 thicknessOffset = new Vector2(-capOffset.Y, capOffset.X);
 
-                Vector2 capOffset = dirNorm * radius;
                 Vector2 endOffset = endCap ? capOffset : Vector2.Zero;
 
                 // Always assume start cap to act as a form of connection between segments.
@@ -125,32 +127,34 @@ namespace osu.Framework.Graphics.Lines
                 }
                 else if (location == SegmentStartLocation.End) // Segment starts at the end of the previous one
                 {
-                    Vector2 dir2 = -prevSegmentDirection;
-                    Vector2.Dot(ref dir, ref dir2, out float dot);
+                    // Dot(dir, -prevSegmentDirection) < 0  <=>  Dot(dir, prevSegmentDirection) > 0
+                    float dot = dir.X * prevSegmentDirection.X + dir.Y * prevSegmentDirection.Y;
 
                     // if angle is more than 90 degrees we can reduce start cap length just enough for hole to be covered
-                    if (dot < 0)
+                    if (dot > 0f)
                     {
-                        Vector2.PerpDot(ref dir, ref dir2, out float pDot);
+                        float pDot = dir.X * prevSegmentDirection.Y - dir.Y * prevSegmentDirection.X;
                         // sin(|atan(pDot / dot)|) == |pDot| / sqrt(dot^2 + pDot^2)
-                        float absPDot = MathF.Abs(pDot);
-                        startOffset *= absPDot / MathF.Sqrt(dot * dot + absPDot * absPDot);
+                        startOffset *= MathF.Abs(pDot) / MathF.Sqrt(dot * dot + pDot * pDot);
                     }
                 }
 
                 Debug.Assert(quadBatch != null);
+                Vector2 startBase = segmentToDraw.StartPoint - startOffset;
+                Vector2 endBase = segmentToDraw.EndPoint + endOffset;
                 // Clockwise order: topLeft, topRight, bottomRight, bottomLeft.
-                quadBatch.Add(new PathVertex(segmentToDraw.StartPoint + thicknessOffset - startOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
-                quadBatch.Add(new PathVertex(segmentToDraw.EndPoint + thicknessOffset + endOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
-                quadBatch.Add(new PathVertex(segmentToDraw.EndPoint - thicknessOffset + endOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
-                quadBatch.Add(new PathVertex(segmentToDraw.StartPoint - thicknessOffset - startOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
+                quadBatch.Add(new PathVertex(startBase + thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
+                quadBatch.Add(new PathVertex(endBase + thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
+                quadBatch.Add(new PathVertex(endBase - thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
+                quadBatch.Add(new PathVertex(startBase - thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
             }
 
             private void updateVertexBuffer()
             {
                 Debug.Assert(segments.Count > 0);
 
-                Line segmentToDraw = segments[0];
+                ReadOnlySpan<Line> segmentsSpan = CollectionsMarshal.AsSpan(segments);
+                Line segmentToDraw = segmentsSpan[0];
 
                 // location of the current segment relative to the previous one.
                 SegmentStartLocation location = SegmentStartLocation.Outside;
@@ -161,11 +165,11 @@ namespace osu.Framework.Graphics.Lines
                 Vector2 lastSegmentDirection = segmentToDraw.Direction;
 
                 // This loop tries to merge consecutive path segments which are located within the same line.
-                for (int i = 1; i < segments.Count; i++)
+                for (int i = 1; i < segmentsSpan.Length; i++)
                 {
                     Vector2 dir = segmentToDraw.Direction;
                     float lengthSquared = dir.X * dir.X + dir.Y * dir.Y;
-                    Vector2 nextVertex = segments[i].EndPoint;
+                    Vector2 nextVertex = segmentsSpan[i].EndPoint;
 
                     // If segment is too short, connect it to the next vertex directly.
                     if (lengthSquared < precision)
@@ -175,17 +179,17 @@ namespace osu.Framework.Graphics.Lines
                     }
 
                     Vector2 dir2 = nextVertex - segmentToDraw.StartPoint;
-                    Vector2.PerpDot(ref dir, ref dir2, out float pDot);
+                    float pDot = dir.X * dir2.Y - dir.Y * dir2.X;
 
                     // Expand segment if next vertex is located within a line passing through it (distance from the next vertex to the segment is less than precision)
-                    if (pDot * pDot / lengthSquared < precision * precision)
+                    if (pDot * pDot < precision_squared * lengthSquared)
                     {
                         nextLocation = SegmentStartLocation.Inside;
 
-                        Vector2.Dot(ref dir, ref dir2, out float dot);
+                        float dot = dir.X * dir2.X + dir.Y * dir2.Y;
 
                         // new vertex is located behind the segment start point, expand segment backwards
-                        if (dot < 0)
+                        if (dot < 0f)
                         {
                             segmentToDraw = new Line(nextVertex, segmentToDraw.EndPoint);
                             location = SegmentStartLocation.Outside;
@@ -199,17 +203,18 @@ namespace osu.Framework.Graphics.Lines
                     else // Otherwise draw the expanded segment
                     {
                         // if next segment starts inside the current one, nothing will be connected to the end of the current segment - end cap is required.
-                        drawSegment(segmentToDraw, lastSegmentDirection, location, nextLocation == SegmentStartLocation.Inside);
+                        drawSegment(segmentToDraw, dir, lengthSquared, lastSegmentDirection, location, nextLocation == SegmentStartLocation.Inside);
 
                         lastSegmentDirection = dir;
-                        segmentToDraw = segments[i];
+                        segmentToDraw = segmentsSpan[i];
                         location = nextLocation;
                         nextLocation = SegmentStartLocation.End;
                     }
                 }
 
                 // Finish drawing last segment
-                drawSegment(segmentToDraw, lastSegmentDirection, location, true);
+                Vector2 finalDir = segmentToDraw.Direction;
+                drawSegment(segmentToDraw, finalDir, finalDir.X * finalDir.X + finalDir.Y * finalDir.Y, lastSegmentDirection, location, true);
             }
 
             protected override void Dispose(bool isDisposing)
