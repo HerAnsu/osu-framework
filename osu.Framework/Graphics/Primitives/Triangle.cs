@@ -44,6 +44,7 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         /// <param name="pos">The point to check.</param>
         /// <returns>Outcome of the check.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Contains(Vector2 pos)
         {
             // This code parametrizes pos as a linear combination of 2 edges s*(p1-p0) + t*(p2->p0).
@@ -52,11 +53,13 @@ namespace osu.Framework.Graphics.Primitives
             if (area2 == 0)
                 return false;
 
-            float s = (P0.Y * P2.X - P0.X * P2.Y + (P2.Y - P0.Y) * pos.X + (P0.X - P2.X) * pos.Y) / area2;
+            float invArea2 = 1f / area2;
+
+            float s = (P0.Y * P2.X - P0.X * P2.Y + (P2.Y - P0.Y) * pos.X + (P0.X - P2.X) * pos.Y) * invArea2;
             if (s < 0)
                 return false;
 
-            float t = (P0.X * P1.Y - P0.Y * P1.X + (P0.Y - P1.Y) * pos.X + (P1.X - P0.X) * pos.Y) / area2;
+            float t = (P0.X * P1.Y - P0.Y * P1.X + (P0.Y - P1.Y) * pos.X + (P1.X - P0.X) * pos.Y) * invArea2;
             if (t < 0 || s + t > 1)
                 return false;
 
@@ -65,17 +68,18 @@ namespace osu.Framework.Graphics.Primitives
 
         public RectangleF AABBFloat
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                float xMin = Math.Min(P0.X, Math.Min(P1.X, P2.X));
-                float yMin = Math.Min(P0.Y, Math.Min(P1.Y, P2.Y));
-                float xMax = Math.Max(P0.X, Math.Max(P1.X, P2.X));
-                float yMax = Math.Max(P0.Y, Math.Max(P1.Y, P2.Y));
+                float xMin = MathF.Min(P0.X, MathF.Min(P1.X, P2.X));
+                float yMin = MathF.Min(P0.Y, MathF.Min(P1.Y, P2.Y));
+                float xMax = MathF.Max(P0.X, MathF.Max(P1.X, P2.X));
+                float yMax = MathF.Max(P0.Y, MathF.Max(P1.Y, P2.Y));
 
                 return new RectangleF(xMin, yMin, xMax - xMin, yMax - yMin);
             }
         }
 
-        public float Area => 0.5f * Math.Abs(Vector2Extensions.GetOrientation(GetVertices()));
+        public float Area => 0.5f * MathF.Abs((P1.X - P0.X) * (P2.Y - P0.Y) - (P1.Y - P0.Y) * (P2.X - P0.X));
     }
 }

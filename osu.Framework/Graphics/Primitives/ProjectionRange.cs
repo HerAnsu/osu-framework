@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osuTK;
 
 namespace osu.Framework.Graphics.Primitives
@@ -22,6 +23,7 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         public float Max { get; }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ProjectionRange(Vector2 axis, ReadOnlySpan<Vector2> vertices)
         {
             Min = 0;
@@ -38,7 +40,7 @@ namespace osu.Framework.Graphics.Primitives
                 float val = Vector2.Dot(axis, vertices[i]);
                 if (val < Min)
                     Min = val;
-                if (val > Max)
+                else if (val > Max)
                     Max = val;
             }
         }
@@ -48,6 +50,7 @@ namespace osu.Framework.Graphics.Primitives
         /// </summary>
         /// <param name="other">The other range to test against.</param>
         /// <returns>Whether the two ranges overlap.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Overlaps(ProjectionRange other) => Min <= other.Max && Max >= other.Min;
     }
 }

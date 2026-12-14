@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
@@ -15,6 +16,7 @@ namespace osu.Framework.Utils
 {
     public static class Interpolation
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Lerp(double start, double final, double amount) => start + (final - start) * amount;
 
         /// <summary>
@@ -24,6 +26,7 @@ namespace osu.Framework.Utils
         /// <param name="final">The end value.</param>
         /// <param name="base">The base of the exponential. The valid range is [0, 1], where smaller values mean that the final value is achieved more quickly, and values closer to 1 results in slow convergence to the final value.</param>
         /// <param name="exponent">The exponent of the exponential. An exponent of 0 results in the start values, whereas larger exponents make the result converge to the final value.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Damp(double start, double final, double @base, double exponent)
         {
             if (@base < 0 || @base > 1)
@@ -44,10 +47,10 @@ namespace osu.Framework.Utils
         /// <param name="target">The target value.</param>
         /// <param name="halfTime">The time it takes to reach the middle value of the current and the target value.</param>
         /// <param name="elapsedTime">The elapsed time of the current frame.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double DampContinuously(double current, double target, double halfTime, double elapsedTime)
         {
-            double exponent = elapsedTime / halfTime;
-            return Damp(current, target, 0.5, exponent);
+            return Lerp(current, target, 1 - double.Exp2(-elapsedTime / halfTime));
         }
 
         /// <summary>

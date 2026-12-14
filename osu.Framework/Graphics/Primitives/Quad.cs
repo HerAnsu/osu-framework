@@ -120,12 +120,13 @@ namespace osu.Framework.Graphics.Primitives
 
         public RectangleI AABB
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                int xMin = (int)Math.Floor(Math.Min(TopLeft.X, Math.Min(TopRight.X, Math.Min(BottomLeft.X, BottomRight.X))));
-                int yMin = (int)Math.Floor(Math.Min(TopLeft.Y, Math.Min(TopRight.Y, Math.Min(BottomLeft.Y, BottomRight.Y))));
-                int xMax = (int)Math.Ceiling(Math.Max(TopLeft.X, Math.Max(TopRight.X, Math.Max(BottomLeft.X, BottomRight.X))));
-                int yMax = (int)Math.Ceiling(Math.Max(TopLeft.Y, Math.Max(TopRight.Y, Math.Max(BottomLeft.Y, BottomRight.Y))));
+                int xMin = (int)MathF.Floor(MathF.Min(MathF.Min(TopLeft.X, TopRight.X), MathF.Min(BottomLeft.X, BottomRight.X)));
+                int yMin = (int)MathF.Floor(MathF.Min(MathF.Min(TopLeft.Y, TopRight.Y), MathF.Min(BottomLeft.Y, BottomRight.Y)));
+                int xMax = (int)MathF.Ceiling(MathF.Max(MathF.Max(TopLeft.X, TopRight.X), MathF.Max(BottomLeft.X, BottomRight.X)));
+                int yMax = (int)MathF.Ceiling(MathF.Max(MathF.Max(TopLeft.Y, TopRight.Y), MathF.Max(BottomLeft.Y, BottomRight.Y)));
 
                 return new RectangleI(xMin, yMin, xMax - xMin, yMax - yMin);
             }
@@ -133,12 +134,13 @@ namespace osu.Framework.Graphics.Primitives
 
         public RectangleF AABBFloat
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                float xMin = Math.Min(TopLeft.X, Math.Min(TopRight.X, Math.Min(BottomLeft.X, BottomRight.X)));
-                float yMin = Math.Min(TopLeft.Y, Math.Min(TopRight.Y, Math.Min(BottomLeft.Y, BottomRight.Y)));
-                float xMax = Math.Max(TopLeft.X, Math.Max(TopRight.X, Math.Max(BottomLeft.X, BottomRight.X)));
-                float yMax = Math.Max(TopLeft.Y, Math.Max(TopRight.Y, Math.Max(BottomLeft.Y, BottomRight.Y)));
+                float xMin = MathF.Min(MathF.Min(TopLeft.X, TopRight.X), MathF.Min(BottomLeft.X, BottomRight.X));
+                float yMin = MathF.Min(MathF.Min(TopLeft.Y, TopRight.Y), MathF.Min(BottomLeft.Y, BottomRight.Y));
+                float xMax = MathF.Max(MathF.Max(TopLeft.X, TopRight.X), MathF.Max(BottomLeft.X, BottomRight.X));
+                float yMax = MathF.Max(MathF.Max(TopLeft.Y, TopRight.Y), MathF.Max(BottomLeft.Y, BottomRight.Y));
 
                 return new RectangleF(xMin, yMin, xMax - xMin, yMax - yMin);
             }
@@ -165,7 +167,7 @@ namespace osu.Framework.Graphics.Primitives
         /// </remarks>
         public bool Contains(Vector2 pos)
         {
-            if (Width == 0 && Height == 0)
+            if (TopLeft == TopRight && TopLeft == BottomLeft)
                 return pos == TopLeft;
 
             // to check if the point is inside the quad, we will calculate on which side of each quad segment the tested point is using the sign of the perp dot product.
@@ -208,7 +210,7 @@ namespace osu.Framework.Graphics.Primitives
         /// <remarks>
         /// If the quad is self-intersecting the area is interpreted as the sum of all positive and negative areas and not the "visible area" enclosed by the <see cref="Quad"/>.
         /// </remarks>
-        public float Area => 0.5f * Math.Abs(Vector2Extensions.GetOrientation(GetVertices()));
+        public float Area => 0.5f * MathF.Abs((BottomRight.X - TopLeft.X) * (TopRight.Y - BottomLeft.Y) - (BottomRight.Y - TopLeft.Y) * (TopRight.X - BottomLeft.X));
 
         public bool Equals(Quad other) =>
             TopLeft == other.TopLeft &&

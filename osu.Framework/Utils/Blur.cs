@@ -36,16 +36,27 @@ namespace osu.Framework.Utils
 
             const int max_radius = 200;
 
-            double center = EvalGaussian(0, sigma);
-            double threshold = cutoffThreshold * center;
+            if (cutoffThreshold <= 0)
+                return max_radius;
 
-            for (int i = 0; i < max_radius; ++i)
+            if (cutoffThreshold >= 1)
+                return 0;
+
+            // Closed-form solution to exp(-0.5 * i^2 / sigma^2) < cutoffThreshold:
+            // i > |sigma| * sqrt(-2 * ln(cutoffThreshold)), replacing up to 200 Math.Exp iterations.
+            double exactRadius = Math.Abs(sigma) * Math.Sqrt(-2.0 * Math.Log(cutoffThreshold));
+            int radius = (int)Math.Min(Math.Floor(exactRadius), max_radius);
+
+            if (radius < max_radius)
             {
-                if (EvalGaussian(i, sigma) < threshold)
-                    return Math.Max(i - 1, 0);
+                double threshold = cutoffThreshold * EvalGaussian(0, sigma);
+                if (radius > 0 && EvalGaussian(radius, sigma) < threshold)
+                    radius--;
+                else if (EvalGaussian(radius + 1, sigma) >= threshold)
+                    radius = Math.Min(radius + 1, max_radius);
             }
 
-            return max_radius;
+            return radius;
         }
     }
 }
