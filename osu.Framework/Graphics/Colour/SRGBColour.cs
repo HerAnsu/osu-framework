@@ -5,6 +5,7 @@ using osuTK;
 using osuTK.Graphics;
 using osu.Framework.Extensions.Color4Extensions;
 using System;
+using System.Runtime.CompilerServices;
 
 namespace osu.Framework.Graphics.Colour
 {
@@ -69,6 +70,14 @@ namespace osu.Framework.Graphics.Colour
                 };
             }
 
+            if (isBlack(first) || isBlack(second))
+            {
+                return new SRGBColour
+                {
+                    SRGB = new Color4(0f, 0f, 0f, first.Alpha * second.Alpha)
+                };
+            }
+
             var firstLinear = first.Linear;
             var secondLinear = second.Linear;
 
@@ -116,16 +125,24 @@ namespace osu.Framework.Graphics.Colour
             };
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly Vector4 ToVector() => new Vector4(SRGB.R, SRGB.G, SRGB.B, SRGB.A);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static SRGBColour FromVector(Vector4 v) => new SRGBColour { SRGB = new Color4(v.X, v.Y, v.Z, v.W) };
 
         /// <summary>
         /// Multiplies the alpha value of this colour by the given alpha factor.
         /// </summary>
         /// <param name="alpha">The alpha factor to multiply with.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void MultiplyAlpha(float alpha) => SRGB.A *= alpha;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool isWhite(SRGBColour colour) => colour.SRGB.R == 1 && colour.SRGB.G == 1 && colour.SRGB.B == 1;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool isBlack(SRGBColour colour) => colour.SRGB.R == 0 && colour.SRGB.G == 0 && colour.SRGB.B == 0;
 
         public readonly bool Equals(SRGBColour other) => SRGB.Equals(other.SRGB);
         public override string ToString() => $"srgb: {SRGB}, linear: {Linear}";

@@ -36,6 +36,19 @@ namespace osu.Framework.Graphics
         /// <param name="origin">The center of rotation and scale.</param>
         public void ApplyTransform(Vector2 translation, Vector2 scale, float rotation, Vector2 shear, Vector2 origin)
         {
+            if (rotation == 0 && shear == Vector2.Zero && scale == Vector2.One)
+            {
+                Vector2 netTranslation = translation - origin;
+
+                if (netTranslation != Vector2.Zero)
+                {
+                    MatrixExtensions.TranslateFromLeft(ref Matrix, netTranslation);
+                    MatrixExtensions.TranslateFromRight(ref MatrixInverse, -netTranslation);
+                }
+
+                return;
+            }
+
             if (translation != Vector2.Zero)
             {
                 MatrixExtensions.TranslateFromLeft(ref Matrix, translation);
@@ -59,11 +72,11 @@ namespace osu.Framework.Graphics
             if (scale != Vector2.One)
             {
                 // Zero scale leads to unexpected input and autosize calculations, so it's clamped to a sane value.
-                if (Math.Abs(scale.X) < Precision.FLOAT_EPSILON) scale.X = Math.Sign(scale.X == 0 ? 1 : scale.X) * Precision.FLOAT_EPSILON;
-                if (Math.Abs(scale.Y) < Precision.FLOAT_EPSILON) scale.Y = Math.Sign(scale.Y == 0 ? 1 : scale.Y) * Precision.FLOAT_EPSILON;
+                if (MathF.Abs(scale.X) < Precision.FLOAT_EPSILON) scale.X = MathF.Sign(scale.X == 0 ? 1 : scale.X) * Precision.FLOAT_EPSILON;
+                if (MathF.Abs(scale.Y) < Precision.FLOAT_EPSILON) scale.Y = MathF.Sign(scale.Y == 0 ? 1 : scale.Y) * Precision.FLOAT_EPSILON;
 
                 MatrixExtensions.ScaleFromLeft(ref Matrix, scale);
-                MatrixExtensions.ScaleFromRight(ref MatrixInverse, Vector2.Divide(Vector2.One, scale));
+                MatrixExtensions.ScaleFromRight(ref MatrixInverse, new Vector2(1f / scale.X, 1f / scale.Y));
             }
 
             if (origin != Vector2.Zero)

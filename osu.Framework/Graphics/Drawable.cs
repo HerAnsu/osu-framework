@@ -1662,15 +1662,17 @@ namespace osu.Framework.Graphics
 
                 // Cannot use ToParentSpace here, because ToParentSpace depends on DrawInfo to be completed
                 // ReSharper disable once PossibleNullReferenceException
-                Quad interp = Quad.FromRectangle(DrawRectangle) * (DrawInfo.Matrix * Parent.DrawInfo.MatrixInverse);
+                Matrix3 relativeMatrix = DrawInfo.Matrix * Parent.DrawInfo.MatrixInverse;
+                Quad interp = Quad.FromRectangle(DrawRectangle, in relativeMatrix);
                 Vector2 parentSize = Parent.DrawSize;
+                Vector2 invParentSize = new Vector2(1f / parentSize.X, 1f / parentSize.Y);
 
                 ci.Colour.ApplyChild(ourColour,
                     new Quad(
-                        Vector2.Divide(interp.TopLeft, parentSize),
-                        Vector2.Divide(interp.TopRight, parentSize),
-                        Vector2.Divide(interp.BottomLeft, parentSize),
-                        Vector2.Divide(interp.BottomRight, parentSize)));
+                        interp.TopLeft * invParentSize,
+                        interp.TopRight * invParentSize,
+                        interp.BottomLeft * invParentSize,
+                        interp.BottomRight * invParentSize));
             }
 
             return ci;
