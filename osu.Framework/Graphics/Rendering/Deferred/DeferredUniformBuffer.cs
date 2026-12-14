@@ -23,6 +23,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         private TData data;
         private ChunkReference currentChunk;
+        private ResourceReference cachedBufferReference;
         private bool hasUploadedThisFrame;
 
         private ChunkReference lastChunk;
@@ -41,11 +42,19 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             get => data;
             set
             {
-                data = value;
-                hasUploadedThisFrame = true;
+                if (hasUploadedThisFrame && data.Equals(value))
+                    return;
 
-                renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, this, value));
-                renderer.RegisterUniformBufferForReset(this);
+                data = value;
+
+                if (!hasUploadedThisFrame)
+                {
+                    hasUploadedThisFrame = true;
+                    cachedBufferReference = renderer.Context.Reference(this);
+                    renderer.RegisterUniformBufferForReset(this);
+                }
+
+                renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, cachedBufferReference, in data));
 
                 FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
             }
@@ -57,9 +66,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                 return;
 
             hasUploadedThisFrame = true;
-
-            renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, this, data));
+            cachedBufferReference = renderer.Context.Reference(this);
             renderer.RegisterUniformBufferForReset(this);
+
+            renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, cachedBufferReference, in data));
 
             FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
         }

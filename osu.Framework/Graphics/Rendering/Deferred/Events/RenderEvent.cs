@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace osu.Framework.Graphics.Rendering.Deferred.Events
@@ -72,114 +73,133 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Events
         [FieldOffset(8)]
         private SetViewportEvent setViewport;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in AddPrimitiveToBatchEvent @event) => new RenderEvent
         {
             Type = RenderEventType.AddPrimitiveToBatch,
             addPrimitiveToBatch = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in ClearEvent @event) => new RenderEvent
         {
             Type = RenderEventType.Clear,
             clear = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in DrawNodeActionEvent @event) => new RenderEvent
         {
             Type = RenderEventType.DrawNodeAction,
             drawNodeAction = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in FlushEvent @event) => new RenderEvent
         {
             Type = RenderEventType.Flush,
             flush = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in ResizeFrameBufferEvent @event) => new RenderEvent
         {
             Type = RenderEventType.ResizeFrameBuffer,
             resizeFrameBuffer = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetBlendEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetBlend,
             setBlend = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetBlendMaskEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetBlendMask,
             setBlendMask = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetDepthInfoEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetDepthInfo,
             setDepthInfo = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetFrameBufferEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetFrameBuffer,
             setFrameBuffer = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetScissorEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetScissor,
             setScissor = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetShaderEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetShader,
             setShader = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetScissorStateEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetScissorState,
             setScissorState = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetShaderStorageBufferObjectDataEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetShaderStorageBufferObjectData,
             setShaderStorageBufferObjectData = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetStencilInfoEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetStencilInfo,
             setStencilInfo = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetTextureEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetTexture,
             setTexture = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetUniformBufferDataEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetUniformBufferData,
             setUniformBufferData = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetUniformBufferDataRangeEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetUniformBufferDataRange,
             setUniformBufferDataRange = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetUniformBufferEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetUniformBuffer,
             setUniformBuffer = @event
         };
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static RenderEvent Create(in SetViewportEvent @event) => new RenderEvent
         {
             Type = RenderEventType.SetViewport,

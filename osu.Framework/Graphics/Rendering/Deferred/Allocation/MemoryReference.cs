@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osu.Framework.Development;
 using Veldrid;
 
@@ -21,14 +22,14 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// <param name="context">The deferred context.</param>
         /// <param name="target">The mapped <see cref="DeviceBuffer"/> to write to.</param>
         /// <param name="offsetInTarget">The offset in <paramref name="target"/> to write at.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteTo(DeferredContext context, MappedResource target, int offsetInTarget)
         {
             ThreadSafety.EnsureDrawThread();
 
             unsafe
             {
-                Span<byte> targetSpan = new Span<byte>(target.Data.ToPointer(), (int)target.SizeInBytes);
-                context.GetRegion(this).CopyTo(targetSpan[offsetInTarget..]);
+                context.Allocator.CopyTo(this, (byte*)target.Data.ToPointer() + offsetInTarget);
             }
         }
 

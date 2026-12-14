@@ -29,9 +29,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         public DeferredContext Context { get; private set; } = null!;
         public GraphicsPipeline Graphics { get; private set; } = null!;
 
-        private readonly HashSet<IVeldridUniformBuffer> uniformBufferResetList = new HashSet<IVeldridUniformBuffer>();
+        private readonly List<IVeldridUniformBuffer> uniformBufferResetList = new List<IVeldridUniformBuffer>();
         private readonly Dictionary<SamplerDescription, Sampler> samplerCache = new Dictionary<SamplerDescription, Sampler>();
         private readonly Stack<DrawNode> drawNodeStack = new Stack<DrawNode>();
+        private readonly bool trackDrawNodeEvents = !string.IsNullOrEmpty(FrameworkEnvironment.DeferredRendererEventsOutputPath);
         private VeldridStagingTexturePool texturePool = null!;
 
         protected override void Initialise(IGraphicsSurface graphicsSurface)
@@ -46,8 +47,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         protected internal override void BeginFrame(Vector2 windowSize)
         {
-            foreach (var ubo in uniformBufferResetList)
-                ubo.ResetCounters();
+            for (int i = 0; i < uniformBufferResetList.Count; i++)
+                uniformBufferResetList[i].ResetCounters();
 
             uniformBufferResetList.Clear();
             drawNodeStack.Clear();
@@ -153,7 +154,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             => EnqueueTextureUpload(texture);
 
         void IVeldridRenderer.GenerateMipmaps(VeldridTexture texture)
-            => Graphics.Commands.GenerateMipmaps(texture.GetResourceList().Single().Texture);
+            => Graphics.GenerateMipmaps(texture);
 
         public void RegisterUniformBufferForReset(IVeldridUniformBuffer veldridUniformBuffer)
             => uniformBufferResetList.Add(veldridUniformBuffer);
@@ -211,12 +212,20 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         void IRenderer.EnterDrawNode(DrawNode node)
         {
+            if (!trackDrawNodeEvents)
+                return;
+
             drawNodeStack.Push(node);
             Context.EnqueueEvent(DrawNodeActionEvent.Create(this, node, DrawNodeActionType.Enter));
         }
 
         void IRenderer.ExitDrawNode()
-            => Context.EnqueueEvent(DrawNodeActionEvent.Create(this, drawNodeStack.Pop(), DrawNodeActionType.Exit));
+        {
+            if (!trackDrawNodeEvents)
+                return;
+
+            Context.EnqueueEvent(DrawNodeActionEvent.Create(this, drawNodeStack.Pop(), DrawNodeActionType.Exit));
+        }
 
         protected override IShaderPart CreateShaderPart(IShaderStore store, string name, byte[]? rawData, ShaderPartType partType)
             => new VeldridShaderPart(this, rawData, partType, store);

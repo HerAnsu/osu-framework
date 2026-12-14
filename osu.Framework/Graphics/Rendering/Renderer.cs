@@ -141,6 +141,7 @@ namespace osu.Framework.Graphics.Rendering
         private readonly LockedWeakList<Texture> allTextures = new LockedWeakList<Texture>();
 
         private IUniformBuffer<GlobalUniformData>? globalUniformBuffer;
+        private GlobalUniformData cachedGlobalUniformData;
         private IVertexBatch<TexturedVertex2D>? defaultQuadBatch;
         private IVertexBatch? currentActiveBatch;
         private MaskingInfo currentMaskingInfo;
@@ -892,20 +893,14 @@ namespace osu.Framework.Graphics.Rendering
             return true;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void setWrapMode(WrapMode wrapModeS, WrapMode wrapModeT)
         {
-            if (wrapModeS != CurrentWrapModeS)
+            if (wrapModeS != CurrentWrapModeS || wrapModeT != CurrentWrapModeT)
             {
                 FlushCurrentBatch(FlushBatchSource.BindTexture);
 
                 CurrentWrapModeS = wrapModeS;
-                globalUniformsChanged = true;
-            }
-
-            if (wrapModeT != CurrentWrapModeT)
-            {
-                FlushCurrentBatch(FlushBatchSource.BindTexture);
-
                 CurrentWrapModeT = wrapModeT;
                 globalUniformsChanged = true;
             }
@@ -1009,61 +1004,54 @@ namespace osu.Framework.Graphics.Rendering
 
             if (globalUniformsChanged)
             {
-                globalUniformBuffer!.Data = new GlobalUniformData
-                {
-                    BackbufferDraw = UsingBackbuffer,
-                    IsDepthRangeZeroToOne = IsDepthRangeZeroToOne,
-                    IsClipSpaceYInverted = IsClipSpaceYInverted,
-                    IsUvOriginTopLeft = IsUvOriginTopLeft,
-                    ProjMatrix = ProjectionMatrix,
-                    ToMaskingSpace = currentMaskingInfo.ToMaskingSpace,
-                    IsMasking = IsMaskingActive,
-                    CornerRadius = currentMaskingInfo.CornerRadius,
-                    CornerExponent = currentMaskingInfo.CornerExponent,
-                    MaskingRect = new Vector4(
-                        currentMaskingInfo.MaskingRect.Left,
-                        currentMaskingInfo.MaskingRect.Top,
-                        currentMaskingInfo.MaskingRect.Right,
-                        currentMaskingInfo.MaskingRect.Bottom),
-                    BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange,
-                    BorderColour = currentMaskingInfo.BorderThickness > 0
-                        ? new Matrix4(
-                            // TopLeft
-                            currentMaskingInfo.BorderColour.TopLeft.SRGB.R,
-                            currentMaskingInfo.BorderColour.TopLeft.SRGB.G,
-                            currentMaskingInfo.BorderColour.TopLeft.SRGB.B,
-                            currentMaskingInfo.BorderColour.TopLeft.SRGB.A,
-                            // BottomLeft
-                            currentMaskingInfo.BorderColour.BottomLeft.SRGB.R,
-                            currentMaskingInfo.BorderColour.BottomLeft.SRGB.G,
-                            currentMaskingInfo.BorderColour.BottomLeft.SRGB.B,
-                            currentMaskingInfo.BorderColour.BottomLeft.SRGB.A,
-                            // TopRight
-                            currentMaskingInfo.BorderColour.TopRight.SRGB.R,
-                            currentMaskingInfo.BorderColour.TopRight.SRGB.G,
-                            currentMaskingInfo.BorderColour.TopRight.SRGB.B,
-                            currentMaskingInfo.BorderColour.TopRight.SRGB.A,
-                            // BottomRight
-                            currentMaskingInfo.BorderColour.BottomRight.SRGB.R,
-                            currentMaskingInfo.BorderColour.BottomRight.SRGB.G,
-                            currentMaskingInfo.BorderColour.BottomRight.SRGB.B,
-                            currentMaskingInfo.BorderColour.BottomRight.SRGB.A)
-                        : globalUniformBuffer.Data.BorderColour,
-                    MaskingBlendRange = currentMaskingInfo.BlendRange,
-                    AlphaExponent = currentMaskingInfo.AlphaExponent,
-                    EdgeOffset = currentMaskingInfo.EdgeOffset,
-                    DiscardInner = currentMaskingInfo.Hollow,
-                    InnerCornerRadius = currentMaskingInfo.Hollow
-                        ? currentMaskingInfo.HollowCornerRadius
-                        : globalUniformBuffer.Data.InnerCornerRadius,
-                    WrapModeS = (int)CurrentWrapModeS,
-                    WrapModeT = (int)CurrentWrapModeT
-                };
+                ref var u = ref cachedGlobalUniformData;
+                u.BackbufferDraw = UsingBackbuffer;
+                u.IsDepthRangeZeroToOne = IsDepthRangeZeroToOne;
+                u.IsClipSpaceYInverted = IsClipSpaceYInverted;
+                u.IsUvOriginTopLeft = IsUvOriginTopLeft;
+                u.ProjMatrix = ProjectionMatrix;
+                u.ToMaskingSpace = currentMaskingInfo.ToMaskingSpace;
+                u.IsMasking = IsMaskingActive;
+                u.CornerRadius = currentMaskingInfo.CornerRadius;
+                u.CornerExponent = currentMaskingInfo.CornerExponent;
+                u.MaskingRect = new Vector4(
+                    currentMaskingInfo.MaskingRect.Left,
+                    currentMaskingInfo.MaskingRect.Top,
+                    currentMaskingInfo.MaskingRect.Right,
+                    currentMaskingInfo.MaskingRect.Bottom);
+                u.BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange;
 
+                if (currentMaskingInfo.BorderThickness > 0)
+                {
+                    var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
+                    var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
+                    var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
+                    var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
+
+                    u.BorderColour = new Matrix4(
+                        tl.R, tl.G, tl.B, tl.A,
+                        bl.R, bl.G, bl.B, bl.A,
+                        tr.R, tr.G, tr.B, tr.A,
+                        br.R, br.G, br.B, br.A);
+                }
+
+                u.MaskingBlendRange = currentMaskingInfo.BlendRange;
+                u.AlphaExponent = currentMaskingInfo.AlphaExponent;
+                u.EdgeOffset = currentMaskingInfo.EdgeOffset;
+                u.DiscardInner = currentMaskingInfo.Hollow;
+
+                if (currentMaskingInfo.Hollow)
+                    u.InnerCornerRadius = currentMaskingInfo.HollowCornerRadius;
+
+                u.WrapModeS = (int)CurrentWrapModeS;
+                u.WrapModeT = (int)CurrentWrapModeT;
+
+                globalUniformBuffer!.Data = u;
                 globalUniformsChanged = false;
             }
 
-            Shader.BindUniformBlock(global_uniforms_block_name, globalUniformBuffer!);
+            if (boundGlobalUniformBuffer != globalUniformBuffer)
+                Shader.BindUniformBlock(global_uniforms_block_name, globalUniformBuffer!);
 
             DrawVerticesImplementation(topology, vertexStart, verticesCount);
 

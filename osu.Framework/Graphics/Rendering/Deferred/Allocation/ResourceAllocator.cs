@@ -29,11 +29,19 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         {
             ThreadSafety.EnsureDrawThread();
 
-            for (int i = 0; i < memoryBuffers.Count; i++)
-                memoryBuffers[i].Dispose();
+            // Keep the primary buffer allocated across frames to avoid renting/returning a 2MB ArrayPool buffer every frame.
+            if (memoryBuffers.Count > 0)
+            {
+                memoryBuffers[0].Reset();
+
+                for (int i = 1; i < memoryBuffers.Count; i++)
+                    memoryBuffers[i].Dispose();
+
+                if (memoryBuffers.Count > 1)
+                    memoryBuffers.RemoveRange(1, memoryBuffers.Count - 1);
+            }
 
             resources.Clear();
-            memoryBuffers.Clear();
         }
 
         /// <summary>
@@ -42,13 +50,15 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// <param name="obj">The object.</param>
         /// <typeparam name="T">The object type.</typeparam>
         /// <returns>A reference to the object. May be dereferenced via <see cref="Dereference{T}"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ResourceReference Reference<T>(T obj)
             where T : class?
         {
             ThreadSafety.EnsureDrawThread();
 
+            int id = resources.Count;
             resources.Add(obj);
-            return new ResourceReference(resources.Count - 1);
+            return new ResourceReference(id);
         }
 
         /// <summary>
@@ -57,6 +67,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// <param name="reference">The reference.</param>
         /// <typeparam name="T">The object type.</typeparam>
         /// <returns>The object.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T Dereference<T>(ResourceReference reference)
             where T : class?
         {
@@ -71,13 +82,16 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// <param name="data">The object.</param>
         /// <typeparam name="T">The object type.</typeparam>
         /// <returns>A reference to the memory region containing the object.</returns>
-        public MemoryReference AllocateObject<T>(T data)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public MemoryReference AllocateObject<T>(in T data)
             where T : unmanaged
         {
             ThreadSafety.EnsureDrawThread();
 
-            MemoryReference reference = AllocateRegion(Unsafe.SizeOf<T>());
-            Unsafe.WriteUnaligned(ref MemoryMarshal.GetReference(GetRegion(reference)), data);
+            int size = Unsafe.SizeOf<T>();
+            MemoryBuffer buf = getOrCreateBuffer(size);
+            MemoryReference reference = buf.Reserve(size);
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(buf.Buffer), reference.Offset), data);
             return reference;
         }
 
@@ -87,14 +101,22 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// <param name="data">The data.</param>
         /// <typeparam name="T">The data type.</typeparam>
         /// <returns>A reference to the memory region containing the data.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public MemoryReference AllocateRegion<T>(ReadOnlySpan<T> data)
             where T : unmanaged
         {
             ThreadSafety.EnsureDrawThread();
 
-            ReadOnlySpan<byte> byteData = MemoryMarshal.Cast<T, byte>(data);
-            MemoryReference region = AllocateRegion(byteData.Length);
-            byteData.CopyTo(GetRegion(region));
+            int byteLength = data.Length * Unsafe.SizeOf<T>();
+            MemoryBuffer buf = getOrCreateBuffer(byteLength);
+            MemoryReference region = buf.Reserve(byteLength);
+
+            if (byteLength > 0)
+            {
+                ref byte src = ref Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(data));
+                ref byte dst = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(buf.Buffer), region.Offset);
+                Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)byteLength);
+            }
 
             return region;
         }
@@ -104,14 +126,30 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// </summary>
         /// <param name="length">The length.</param>
         /// <returns>A reference to the memory region.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public MemoryReference AllocateRegion(int length)
         {
             ThreadSafety.EnsureDrawThread();
 
-            if (memoryBuffers.Count == 0 || memoryBuffers[^1].Remaining < length)
-                memoryBuffers.Add(new MemoryBuffer(memoryBuffers.Count, Math.Max(min_buffer_size, length)));
+            return getOrCreateBuffer(length).Reserve(length);
+        }
 
-            return memoryBuffers[^1].Reserve(length);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private MemoryBuffer getOrCreateBuffer(int length)
+        {
+            int count = memoryBuffers.Count;
+            if (count == 0 || memoryBuffers[count - 1].Remaining < length)
+                return addNewBuffer(length);
+
+            return memoryBuffers[count - 1];
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private MemoryBuffer addNewBuffer(int length)
+        {
+            var buf = new MemoryBuffer(memoryBuffers.Count, Math.Max(min_buffer_size, length));
+            memoryBuffers.Add(buf);
+            return buf;
         }
 
         /// <summary>
@@ -119,6 +157,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// </summary>
         /// <param name="reference">The memory reference.</param>
         /// <returns>The <see cref="Span{T}"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Span<byte> GetRegion(MemoryReference reference)
         {
             ThreadSafety.EnsureDrawThread();
@@ -126,25 +165,41 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
             return memoryBuffers[reference.BufferId].GetBuffer(reference);
         }
 
-        private class MemoryBuffer : IDisposable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal unsafe void CopyTo(MemoryReference reference, byte* destination)
+        {
+            ThreadSafety.EnsureDrawThread();
+
+            if (reference.Length == 0)
+                return;
+
+            byte[] srcBuffer = memoryBuffers[reference.BufferId].Buffer;
+            ref byte src = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(srcBuffer), reference.Offset);
+            Unsafe.CopyBlockUnaligned(ref *destination, ref src, (uint)reference.Length);
+        }
+
+        private sealed class MemoryBuffer : IDisposable
         {
             private static readonly GlobalStatistic<long> statistic = GlobalStatistics.Get<long>(nameof(ResourceAllocator), "Total Bytes");
 
             public readonly int Id;
-            public int Size => buffer.Length;
+            public readonly byte[] Buffer;
+            public int Size => Buffer.Length;
             public int Remaining { get; private set; }
-
-            private readonly byte[] buffer;
 
             public MemoryBuffer(int id, int minSize)
             {
                 Id = id;
-                buffer = ArrayPool<byte>.Shared.Rent(minSize);
+                Buffer = ArrayPool<byte>.Shared.Rent(minSize);
                 Remaining = Size;
 
-                statistic.Value += buffer.Length;
+                statistic.Value += Buffer.Length;
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Reset() => Remaining = Size;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public MemoryReference Reserve(int length)
             {
                 Debug.Assert(length <= Remaining);
@@ -154,16 +209,17 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
                 return new MemoryReference(Id, start, length);
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public Span<byte> GetBuffer(MemoryReference reference)
             {
                 Debug.Assert(reference.BufferId == Id);
-                return buffer.AsSpan(reference.Offset, reference.Length);
+                return Buffer.AsSpan(reference.Offset, reference.Length);
             }
 
             public void Dispose()
             {
-                ArrayPool<byte>.Shared.Return(buffer);
-                statistic.Value -= buffer.Length;
+                ArrayPool<byte>.Shared.Return(Buffer);
+                statistic.Value -= Buffer.Length;
             }
         }
     }

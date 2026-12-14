@@ -62,10 +62,14 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             get => size;
             set
             {
-                size = new Vector2I(
+                var newSize = new Vector2I(
                     Math.Clamp((int)Math.Ceiling(value.X), 1, renderer.MaxTextureSize),
                     Math.Clamp((int)Math.Ceiling(value.Y), 1, renderer.MaxTextureSize));
 
+                if (size == newSize)
+                    return;
+
+                size = newSize;
                 renderer.Context.EnqueueEvent(ResizeFrameBufferEvent.Create(renderer, this, size));
             }
         }
@@ -98,6 +102,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
             private readonly DeferredFrameBuffer deferredFrameBuffer;
             private readonly VeldridTextureResources?[] resourcesArray = new VeldridTextureResources?[1];
+            private readonly FramebufferAttachmentDescription[] colorTargets = new FramebufferAttachmentDescription[1];
 
             private global::Veldrid.Texture? depthTexture;
             private Framebuffer? framebuffer;
@@ -146,6 +151,18 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                 if (framebuffer != null)
                     return;
 
+                var samplerDescription = new SamplerDescription(
+                    SamplerAddressMode.Clamp,
+                    SamplerAddressMode.Clamp,
+                    SamplerAddressMode.Clamp,
+                    deferredFrameBuffer.nativeFilteringMode,
+                    null,
+                    0,
+                    0,
+                    uint.MaxValue,
+                    0,
+                    SamplerBorderColor.TransparentBlack);
+
                 resources = new VeldridTextureResources(
                     deferredFrameBuffer.renderer,
                     deferredFrameBuffer.renderer.Factory.CreateTexture(
@@ -155,18 +172,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                             1,
                             deferredFrameBuffer.nativeTextureFormat,
                             TextureUsage.Sampled | TextureUsage.RenderTarget)),
-                    deferredFrameBuffer.renderer.Factory.CreateSampler(
-                        new SamplerDescription(
-                            SamplerAddressMode.Clamp,
-                            SamplerAddressMode.Clamp,
-                            SamplerAddressMode.Clamp,
-                            deferredFrameBuffer.nativeFilteringMode,
-                            null,
-                            0,
-                            0,
-                            uint.MaxValue,
-                            0,
-                            SamplerBorderColor.TransparentBlack)));
+                    deferredFrameBuffer.renderer.GetOrCreateSampler(in samplerDescription),
+                    ownsSampler: false);
 
                 if (deferredFrameBuffer.formats?[0] is PixelFormat depth)
                 {
@@ -180,9 +187,11 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                             TextureUsage.DepthStencil));
                 }
 
+                colorTargets[0] = new FramebufferAttachmentDescription(resources.Texture, 0);
+
                 framebuffer = deferredFrameBuffer.renderer.Factory.CreateFramebuffer(new FramebufferDescription
                 {
-                    ColorTargets = new[] { new FramebufferAttachmentDescription(resources.Texture, 0) },
+                    ColorTargets = colorTargets,
                     DepthTarget = depthTexture == null ? null : new FramebufferAttachmentDescription(depthTexture, 0)
                 });
             }
@@ -259,6 +268,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                     return;
 
                 resources?.Dispose();
+                depthTexture?.Dispose();
+                depthTexture = null;
                 framebuffer?.Dispose();
                 Available = false;
                 isDisposed = true;

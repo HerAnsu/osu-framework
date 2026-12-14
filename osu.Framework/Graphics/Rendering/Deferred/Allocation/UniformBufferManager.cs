@@ -34,12 +34,16 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         private readonly DeferredContext context;
         private readonly DeviceBufferPool uniformBufferPool;
         private readonly List<IPooledDeviceBuffer> inUseBuffers = new List<IPooledDeviceBuffer>();
+        private readonly List<ResourceReference> inUseBufferReferences = new List<ResourceReference>();
         private readonly List<MappedResource> mappedBuffers = new List<MappedResource>();
 
         /// <summary>
         /// The maximum size of a single buffer.
         /// </summary>
         private readonly int bufferSize;
+        private readonly int alignment;
+        private readonly int alignmentMask;
+        private readonly bool supportsRangeBinding;
 
         private int currentBuffer;
         private int currentWriteIndex;
@@ -48,7 +52,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         {
             this.context = context;
 
-            bufferSize = context.Device.Features.BufferRangeBinding ? max_buffer_size : buffer_chunk_size;
+            supportsRangeBinding = context.Device.Features.BufferRangeBinding;
+            alignment = (int)context.Device.UniformBufferMinOffsetAlignment;
+            alignmentMask = (alignment > 0 && (alignment & (alignment - 1)) == 0) ? alignment - 1 : 0;
+            bufferSize = supportsRangeBinding ? max_buffer_size : buffer_chunk_size;
             uniformBufferPool = new DeviceBufferPool(context.Graphics, (uint)bufferSize, BufferUsage.UniformBuffer, nameof(UniformBufferManager));
         }
 
@@ -70,30 +77,32 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
                 IPooledDeviceBuffer newBuffer = uniformBufferPool.Get();
 
                 inUseBuffers.Add(newBuffer);
+                inUseBufferReferences.Add(context.Reference(newBuffer.Buffer));
                 mappedBuffers.Add(context.Device.Map(newBuffer.Buffer, MapMode.Write));
             }
 
             memory.WriteTo(context, mappedBuffers[currentBuffer], currentWriteIndex);
 
-            int alignment = (int)context.Device.UniformBufferMinOffsetAlignment;
-            int alignedLength = MathUtils.DivideRoundUp(memory.Length, alignment) * alignment;
+            int alignedLength = alignmentMask != 0
+                ? (memory.Length + alignmentMask) & ~alignmentMask
+                : MathUtils.DivideRoundUp(memory.Length, alignment) * alignment;
 
             int writeIndex = currentWriteIndex;
             currentWriteIndex += alignedLength;
 
-            if (context.Device.Features.BufferRangeBinding)
+            if (supportsRangeBinding)
             {
                 return new UniformBufferReference(
                     new UniformBufferChunk(
-                        context.Reference(inUseBuffers[currentBuffer].Buffer),
-                        writeIndex / buffer_chunk_size * buffer_chunk_size,
+                        inUseBufferReferences[currentBuffer],
+                        writeIndex & ~(buffer_chunk_size - 1),
                         Math.Min(buffer_chunk_size, bufferSize - writeIndex)),
-                    writeIndex % buffer_chunk_size);
+                    writeIndex & (buffer_chunk_size - 1));
             }
 
             return new UniformBufferReference(
                 new UniformBufferChunk(
-                    context.Reference(inUseBuffers[currentBuffer].Buffer),
+                    inUseBufferReferences[currentBuffer],
                     0,
                     bufferSize),
                 writeIndex);
@@ -104,8 +113,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// </summary>
         public void Commit()
         {
-            foreach (var b in mappedBuffers)
-                context.Device.Unmap(b.Resource);
+            for (int i = 0; i < mappedBuffers.Count; i++)
+                context.Device.Unmap(mappedBuffers[i].Resource);
 
             mappedBuffers.Clear();
         }
@@ -116,6 +125,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         public void NewFrame()
         {
             inUseBuffers.Clear();
+            inUseBufferReferences.Clear();
             currentBuffer = 0;
             currentWriteIndex = 0;
 

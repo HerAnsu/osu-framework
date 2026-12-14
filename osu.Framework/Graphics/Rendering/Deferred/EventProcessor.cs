@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using osu.Framework.Graphics.Rendering.Deferred.Allocation;
 using osu.Framework.Graphics.Rendering.Deferred.Events;
@@ -86,9 +87,11 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         private void processUploads()
         {
-            for (int i = 0; i < context.RenderEvents.Count; i++)
+            Span<RenderEvent> events = CollectionsMarshal.AsSpan(context.RenderEvents);
+
+            for (int i = 0; i < events.Length; i++)
             {
-                var renderEvent = context.RenderEvents[i];
+                ref RenderEvent renderEvent = ref events[i];
 
                 switch (renderEvent.Type)
                 {
@@ -105,7 +108,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                         SetUniformBufferDataEvent e = (SetUniformBufferDataEvent)renderEvent;
                         IDeferredUniformBuffer buffer = context.Dereference<IDeferredUniformBuffer>(e.Buffer);
                         UniformBufferReference range = buffer.Write(e.Data);
-                        context.RenderEvents[i] = RenderEvent.Create(new SetUniformBufferDataRangeEvent(e.Buffer, range));
+                        renderEvent = RenderEvent.Create(new SetUniformBufferDataRangeEvent(e.Buffer, range));
                         break;
                     }
 
@@ -125,8 +128,12 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         private void processEvents()
         {
-            foreach (var renderEvent in context.RenderEvents)
+            ReadOnlySpan<RenderEvent> events = CollectionsMarshal.AsSpan(context.RenderEvents);
+
+            for (int i = 0; i < events.Length; i++)
             {
+                ref readonly RenderEvent renderEvent = ref events[i];
+
                 switch (renderEvent.Type)
                 {
                     case RenderEventType.SetFrameBuffer:

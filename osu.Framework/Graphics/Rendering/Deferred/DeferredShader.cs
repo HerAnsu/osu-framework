@@ -1,6 +1,8 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Runtime.CompilerServices;
+using osu.Framework.Graphics.Rendering.Deferred.Allocation;
 using osu.Framework.Graphics.Shaders;
 using osu.Framework.Graphics.Veldrid.Shaders;
 
@@ -11,11 +13,26 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         public VeldridShader Resource { get; }
 
         private readonly DeferredRenderer renderer;
+        private ResourceReference cachedReference;
+        private ulong cachedReferenceFrame = ulong.MaxValue;
 
         public DeferredShader(DeferredRenderer renderer, VeldridShader shader)
         {
             this.renderer = renderer;
             Resource = shader;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public ResourceReference GetReference()
+        {
+            ulong frameIndex = renderer.FrameIndex;
+            if (cachedReferenceFrame != frameIndex)
+            {
+                cachedReference = renderer.Context.Reference(this);
+                cachedReferenceFrame = frameIndex;
+            }
+
+            return cachedReference;
         }
 
         public void Bind()

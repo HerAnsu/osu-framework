@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Rendering.Deferred.Allocation;
 using osu.Framework.Graphics.Rendering.Deferred.Events;
 using osu.Framework.Graphics.Rendering.Vertices;
@@ -12,10 +13,13 @@ namespace osu.Framework.Graphics.Rendering.Deferred
     internal class DeferredVertexBatch<TVertex> : IVertexBatch<TVertex>, IDeferredVertexBatch
         where TVertex : unmanaged, IEquatable<TVertex>, IVertex
     {
-        private static readonly TVertex[] current_primitive = new TVertex[4];
+        // Divisible by 1, 2, 3, and 4 so flushing at capacity always lands on an exact primitive boundary.
+        private const int staged_vertex_capacity = 768;
+
+        private static readonly TVertex[] staged_vertices = new TVertex[staged_vertex_capacity];
 
         // ReSharper disable once StaticMemberInGenericType
-        private static int currentPrimitiveSize;
+        private static int stagedVertexCount;
 
         public Action<TVertex> AddAction { get; }
 
@@ -25,6 +29,21 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         private readonly int primitiveSize;
 
         private int currentDrawCount;
+        private ResourceReference cachedBatchReference;
+        private ulong cachedBatchReferenceFrame = ulong.MaxValue;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private ResourceReference getBatchReference()
+        {
+            ulong frameIndex = renderer.FrameIndex;
+            if (cachedBatchReferenceFrame != frameIndex)
+            {
+                cachedBatchReference = renderer.Context.Reference(this);
+                cachedBatchReferenceFrame = frameIndex;
+            }
+
+            return cachedBatchReference;
+        }
 
         public DeferredVertexBatch(DeferredRenderer renderer, PrimitiveTopology topology, VeldridIndexLayout indexLayout)
         {
@@ -64,7 +83,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         }
 
         public void Write(in MemoryReference primitive)
-            => renderer.Context.VertexManager.Write<TVertex>(primitive);
+            => renderer.Context.VertexManager.Write<TVertex>(in primitive, primitiveSize);
 
         public void Draw(int count)
             => renderer.Context.VertexManager.Draw<TVertex>(count, topology, indexLayout, primitiveSize);
@@ -80,30 +99,40 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             if (count == 0)
                 return 0;
 
+            if (stagedVertexCount > 0)
+                flushStagedVertices();
+
             renderer.DrawVertices(topology, 0, count);
-            renderer.Context.EnqueueEvent(FlushEvent.Create(renderer, this, count));
+            renderer.Context.EnqueueEvent(FlushEvent.Create(getBatchReference(), count));
             return count;
         }
 
         void IVertexBatch.ResetCounters()
         {
-            currentPrimitiveSize = 0;
+            stagedVertexCount = 0;
             currentDrawCount = 0;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void IVertexBatch<TVertex>.Add(TVertex vertex)
         {
             renderer.SetActiveBatch(this);
 
-            current_primitive[currentPrimitiveSize] = vertex;
-
-            if (++currentPrimitiveSize == primitiveSize)
-            {
-                renderer.Context.EnqueueEvent(AddPrimitiveToBatchEvent.Create(renderer, this, current_primitive.AsSpan()[..primitiveSize]));
-                currentPrimitiveSize = 0;
-            }
-
+            staged_vertices[stagedVertexCount++] = vertex;
             currentDrawCount++;
+
+            if (stagedVertexCount == staged_vertex_capacity)
+                flushStagedVertices();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void flushStagedVertices()
+        {
+            int completeVertices = stagedVertexCount - (stagedVertexCount % primitiveSize);
+            stagedVertexCount = 0;
+
+            if (completeVertices > 0)
+                renderer.Context.EnqueueEvent(AddPrimitiveToBatchEvent.Create(renderer, getBatchReference(), staged_vertices.AsSpan(0, completeVertices)));
         }
 
         public void Dispose()

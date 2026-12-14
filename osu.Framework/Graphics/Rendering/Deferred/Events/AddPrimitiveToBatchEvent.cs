@@ -12,5 +12,9 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Events
         public static RenderEvent Create<T>(DeferredRenderer renderer, DeferredVertexBatch<T> batch, ReadOnlySpan<T> vertices)
             where T : unmanaged, IVertex, IEquatable<T>
             => RenderEvent.Create(new AddPrimitiveToBatchEvent(renderer.Context.Reference(batch), renderer.Context.AllocateRegion(vertices)));
+
+        public static RenderEvent Create<T>(DeferredRenderer renderer, ResourceReference batchRef, ReadOnlySpan<T> vertices)
+            where T : unmanaged, IVertex, IEquatable<T>
+            => RenderEvent.Create(new AddPrimitiveToBatchEvent(batchRef, renderer.Context.AllocateRegion(vertices)));
     }
 }

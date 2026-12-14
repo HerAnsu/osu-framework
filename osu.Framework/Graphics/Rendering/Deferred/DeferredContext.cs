@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Rendering.Deferred.Allocation;
 using osu.Framework.Graphics.Rendering.Deferred.Events;
 using osu.Framework.Graphics.Veldrid.Pipelines;
@@ -47,6 +48,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// <param name="obj">The object.</param>
         /// <typeparam name="T">The object type.</typeparam>
         /// <returns>A reference to the object. May be dereferenced via <see cref="Dereference{T}"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ResourceReference Reference<T>(T obj)
             where T : class?
             => Allocator.Reference(obj);
@@ -57,6 +59,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// <param name="reference">The reference.</param>
         /// <typeparam name="T">The object type.</typeparam>
         /// <returns>The object.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T Dereference<T>(ResourceReference reference)
             where T : class?
             => Allocator.Dereference<T>(reference);
@@ -67,9 +70,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// <param name="data">The object.</param>
         /// <typeparam name="T">The object type.</typeparam>
         /// <returns>A reference to the memory region containing the object.</returns>
-        public MemoryReference AllocateObject<T>(T data)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public MemoryReference AllocateObject<T>(in T data)
             where T : unmanaged
-            => Allocator.AllocateObject(data);
+            => Allocator.AllocateObject(in data);
 
         /// <summary>
         /// Allocates a region of memory containing some data.
@@ -77,6 +81,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// <param name="data">The data.</param>
         /// <typeparam name="T">The data type.</typeparam>
         /// <returns>A reference to the memory region containing the data.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public MemoryReference AllocateRegion<T>(ReadOnlySpan<T> data)
             where T : unmanaged
             => Allocator.AllocateRegion(data);
@@ -86,6 +91,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// </summary>
         /// <param name="length">The length.</param>
         /// <returns>A reference to the memory region.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public MemoryReference AllocateRegion(int length)
             => Allocator.AllocateRegion(length);
 
@@ -94,6 +100,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// </summary>
         /// <param name="reference">The memory reference.</param>
         /// <returns>The <see cref="Span{T}"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Span<byte> GetRegion(MemoryReference reference)
             => Allocator.GetRegion(reference);
 
@@ -101,6 +108,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// Enqueues a render event.
         /// </summary>
         /// <param name="renderEvent">The render event.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void EnqueueEvent(in RenderEvent renderEvent)
             => RenderEvents.Add(renderEvent);
     }

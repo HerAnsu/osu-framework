@@ -8,8 +8,12 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Events
 {
     internal readonly record struct SetUniformBufferDataEvent(ResourceReference Buffer, MemoryReference Data)
     {
-        public static RenderEvent Create<T>(DeferredRenderer renderer, IDeferredUniformBuffer uniformBuffer, T data)
+        public static RenderEvent Create<T>(DeferredRenderer renderer, IDeferredUniformBuffer uniformBuffer, in T data)
             where T : unmanaged, IEquatable<T>
-            => RenderEvent.Create(new SetUniformBufferDataEvent(renderer.Context.Reference(uniformBuffer), renderer.Context.AllocateObject(data)));
+            => RenderEvent.Create(new SetUniformBufferDataEvent(renderer.Context.Reference(uniformBuffer), renderer.Context.AllocateObject(in data)));
+
+        public static RenderEvent Create<T>(DeferredRenderer renderer, ResourceReference bufferRef, in T data)
+            where T : unmanaged, IEquatable<T>
+            => RenderEvent.Create(new SetUniformBufferDataEvent(bufferRef, renderer.Context.AllocateObject(in data)));
     }
 }

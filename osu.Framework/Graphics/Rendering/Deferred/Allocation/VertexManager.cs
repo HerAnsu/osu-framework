@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Rendering.Vertices;
 using osu.Framework.Graphics.Veldrid;
 using osu.Framework.Graphics.Veldrid.Buffers;
@@ -29,8 +30,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
 
         private int currentWriteBuffer;
         private int currentWriteIndex;
+        private int lastWriteStride;
         private int currentDrawBuffer;
         private int currentDrawIndex;
+        private int lastDrawStride;
 
         public VertexManager(DeferredContext context)
         {
@@ -39,35 +42,84 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         }
 
         /// <summary>
-        /// Writes a primitive to the vertex buffer.
+        /// Writes one or more primitives to the vertex buffer.
         /// </summary>
-        /// <param name="primitive">The primitive to write. This should be exactly the full size of a primitive (triangle or quad).</param>
+        /// <param name="memory">The vertex memory to write. Length must be an exact multiple of <paramref name="primitiveSize"/> vertices.</param>
+        /// <param name="primitiveSize">The number of vertices per primitive.</param>
         /// <typeparam name="T">The type of primitive.</typeparam>
-        public void Write<T>(in MemoryReference primitive)
+        public void Write<T>(in MemoryReference memory, int primitiveSize)
             where T : unmanaged, IEquatable<T>, IVertex
         {
             // Make sure vertices are aligned to their strides.
             int vertexStride = VeldridVertexUtils<T>.STRIDE;
-            currentWriteIndex = MathUtils.DivideRoundUp(currentWriteIndex, vertexStride) * vertexStride;
+            int primitiveByteSize = primitiveSize * vertexStride;
 
-            if (currentWriteIndex + primitive.Length >= buffer_size)
+            if (lastWriteStride != vertexStride && currentWriteIndex != 0)
+                currentWriteIndex = MathUtils.DivideRoundUp(currentWriteIndex, vertexStride) * vertexStride;
+            lastWriteStride = vertexStride;
+
+            if (currentWriteIndex + memory.Length < buffer_size)
             {
-                currentWriteBuffer++;
-                currentWriteIndex = 0;
+                ensureWriteBufferMapped();
+                memory.WriteTo(context, mappedBuffers[^1], currentWriteIndex);
+                currentWriteIndex += memory.Length;
+
+                FrameStatistics.Add(StatisticsCounterType.VerticesUpl, memory.Length / primitiveByteSize);
+                return;
             }
 
+            writeSplitAcrossBuffers(in memory, primitiveByteSize);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void writeSplitAcrossBuffers(in MemoryReference memory, int primitiveByteSize)
+        {
+            int srcOffset = memory.Offset;
+            int remainingBytes = memory.Length;
+            int totalPrimitives = remainingBytes / primitiveByteSize;
+
+            while (remainingBytes > 0)
+            {
+                int availableBytes = buffer_size - 1 - currentWriteIndex;
+                int fittingBytes = availableBytes >= primitiveByteSize
+                    ? (availableBytes / primitiveByteSize) * primitiveByteSize
+                    : 0;
+
+                if (fittingBytes == 0)
+                {
+                    currentWriteBuffer++;
+                    currentWriteIndex = 0;
+                    continue;
+                }
+
+                int chunkBytes = Math.Min(remainingBytes, fittingBytes);
+                ensureWriteBufferMapped();
+
+                var slice = new MemoryReference(memory.BufferId, srcOffset, chunkBytes);
+                slice.WriteTo(context, mappedBuffers[^1], currentWriteIndex);
+
+                currentWriteIndex += chunkBytes;
+                srcOffset += chunkBytes;
+                remainingBytes -= chunkBytes;
+            }
+
+            FrameStatistics.Add(StatisticsCounterType.VerticesUpl, totalPrimitives);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void ensureWriteBufferMapped()
+        {
             if (currentWriteBuffer == inUseBuffers.Count)
-            {
-                IPooledDeviceBuffer newBuffer = vertexBufferPool.Get();
+                mapNextWriteBuffer();
+        }
 
-                inUseBuffers.Add(newBuffer);
-                mappedBuffers.Add(context.Device.Map(newBuffer.Buffer, MapMode.Write));
-            }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void mapNextWriteBuffer()
+        {
+            IPooledDeviceBuffer newBuffer = vertexBufferPool.Get();
 
-            primitive.WriteTo(context, mappedBuffers[^1], currentWriteIndex);
-            currentWriteIndex += primitive.Length;
-
-            FrameStatistics.Increment(StatisticsCounterType.VerticesUpl);
+            inUseBuffers.Add(newBuffer);
+            mappedBuffers.Add(context.Device.Map(newBuffer.Buffer, MapMode.Write));
         }
 
         /// <summary>
@@ -75,8 +127,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// </summary>
         public void Commit()
         {
-            foreach (var b in mappedBuffers)
-                context.Device.Unmap(b.Resource);
+            for (int i = 0; i < mappedBuffers.Count; i++)
+                context.Device.Unmap(mappedBuffers[i].Resource);
 
             mappedBuffers.Clear();
         }
@@ -120,7 +172,9 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
             while (vertexCount > 0)
             {
                 // Make sure vertices are aligned to their strides.
-                currentDrawIndex = MathUtils.DivideRoundUp(currentDrawIndex, vertexStride) * vertexStride;
+                if (lastDrawStride != vertexStride && currentDrawIndex != 0)
+                    currentDrawIndex = MathUtils.DivideRoundUp(currentDrawIndex, vertexStride) * vertexStride;
+                lastDrawStride = vertexStride;
 
                 // Jump to the next buffer index if the current draw call can't draw at least one primitive with the remaining data.
                 if (currentDrawIndex + primitiveByteSize >= buffer_size)
@@ -152,8 +206,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
 
             currentWriteBuffer = 0;
             currentWriteIndex = 0;
+            lastWriteStride = 0;
             currentDrawBuffer = 0;
             currentDrawIndex = 0;
+            lastDrawStride = 0;
 
             Debug.Assert(mappedBuffers.Count == 0);
         }

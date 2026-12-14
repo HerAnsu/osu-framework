@@ -52,14 +52,34 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         public void Write(int index, MemoryReference memory)
             => memory.WriteTo(renderer.Context, buffer, index * elementSize);
 
+        private ResourceLayout? cachedLayout;
+        private ResourceSet? cachedResourceSet;
+
         public ResourceSet GetResourceSet(ResourceLayout layout)
-            => renderer.Factory.CreateResourceSet(new ResourceSetDescription(layout, buffer));
+        {
+            if (cachedResourceSet == null || !ReferenceEquals(cachedLayout, layout))
+            {
+                if (cachedResourceSet != null)
+                    renderer.ScheduleDisposal(static s => s.Dispose(), cachedResourceSet);
+
+                cachedLayout = layout;
+                cachedResourceSet = renderer.Factory.CreateResourceSet(new ResourceSetDescription(layout, buffer));
+            }
+
+            return cachedResourceSet;
+        }
 
         public void ResetCounters()
         {
         }
 
         public void Dispose()
-            => buffer.Dispose();
+        {
+            cachedResourceSet?.Dispose();
+            cachedResourceSet = null;
+            cachedLayout = null;
+
+            buffer.Dispose();
+        }
     }
 }

@@ -9,5 +9,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Events
     {
         public static RenderEvent Create(DeferredRenderer renderer, IDeferredVertexBatch vertexBatch, int vertexCount)
             => RenderEvent.Create(new FlushEvent(renderer.Context.Reference(vertexBatch), vertexCount));
+
+        public static RenderEvent Create(ResourceReference vertexBatchRef, int vertexCount)
+            => RenderEvent.Create(new FlushEvent(vertexBatchRef, vertexCount));
     }
 }
