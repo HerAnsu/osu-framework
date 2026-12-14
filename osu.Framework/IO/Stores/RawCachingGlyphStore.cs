@@ -154,17 +154,22 @@ namespace osu.Framework.IO.Stores
                 int readableHeight = Math.Min(character.Height, page.Size.Height - character.Y);
                 int readableWidth = Math.Min(character.Width, pageWidth - character.X);
 
-                for (int y = 0; y < character.Height; y++)
+                var transparentWhite = new Rgba32(255, 255, 255, 0);
+
+                for (int y = 0; y < readableHeight; y++)
                 {
-                    var pixelRowMemory = image.DangerousGetPixelRowMemory(y);
-                    var span = pixelRowMemory.Span;
+                    var span = image.DangerousGetPixelRowMemory(y).Span;
                     int readOffset = y * pageWidth + character.X;
 
-                    for (int x = 0; x < character.Width; x++)
-                    {
-                        span[x] = new Rgba32(255, 255, 255, x < readableWidth && y < readableHeight ? readBuffer[readOffset + x] : (byte)0);
-                    }
+                    for (int x = 0; x < readableWidth; x++)
+                        span[x] = new Rgba32(255, 255, 255, readBuffer[readOffset + x]);
+
+                    if (readableWidth < character.Width)
+                        span.Slice(readableWidth).Fill(transparentWhite);
                 }
+
+                for (int y = readableHeight; y < character.Height; y++)
+                    image.DangerousGetPixelRowMemory(y).Span.Fill(transparentWhite);
 
                 return new TextureUpload(image);
             }

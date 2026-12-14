@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using JetBrains.Annotations;
@@ -104,15 +105,36 @@ namespace osu.Framework.Graphics.Textures
 
             try
             {
-                using (var buffer = SixLabors.ImageSharp.Configuration.Default.MemoryAllocator.Allocate<byte>((int)stream.Length))
+                if (stream is MemoryStream memoryStream && memoryStream.TryGetBuffer(out ArraySegment<byte> segment))
                 {
-                    stream.ReadExactly(buffer.Memory.Span);
+                    int offset = (int)initialPos;
+                    ReadOnlySpan<byte> span = segment.AsSpan(offset);
+                    memoryStream.Position = memoryStream.Length;
 
-                    using (var stbiImage = Stbi.LoadFromMemory(buffer.Memory.Span, 4))
+                    using (var stbiImage = Stbi.LoadFromMemory(span, 4))
                     {
                         image = Image.LoadPixelData(MemoryMarshal.Cast<byte, TPixel>(stbiImage.Data), stbiImage.Width, stbiImage.Height);
                         return true;
                     }
+                }
+
+                int remaining = (int)(stream.Length - initialPos);
+                byte[] rented = ArrayPool<byte>.Shared.Rent(remaining);
+
+                try
+                {
+                    Span<byte> bufferSpan = rented.AsSpan(0, remaining);
+                    stream.ReadExactly(bufferSpan);
+
+                    using (var stbiImage = Stbi.LoadFromMemory(bufferSpan, 4))
+                    {
+                        image = Image.LoadPixelData(MemoryMarshal.Cast<byte, TPixel>(stbiImage.Data), stbiImage.Width, stbiImage.Height);
+                        return true;
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
                 }
             }
             catch (Exception e)

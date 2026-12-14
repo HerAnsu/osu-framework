@@ -23,7 +23,7 @@ namespace osu.Framework.Graphics.Textures
         internal const int PADDING = (1 << IRenderer.MAX_MIPMAP_LEVELS) * Sprite.MAX_EDGE_SMOOTHNESS;
         internal const int WHITE_PIXEL_SIZE = 1;
 
-        private readonly List<RectangleI> subTextureBounds = new List<RectangleI>();
+        private int currentRowMaxY;
         private Texture? atlasTexture;
 
         private readonly IRenderer renderer;
@@ -73,7 +73,7 @@ namespace osu.Framework.Graphics.Textures
         {
             lock (textureRetrievalLock)
             {
-                subTextureBounds.Clear();
+                currentRowMaxY = 0;
                 currentPosition = Vector2I.Zero;
 
                 // We pass PADDING/2 as opposed to PADDING such that the padded region of each individual texture
@@ -81,7 +81,7 @@ namespace osu.Framework.Graphics.Textures
                 atlasTexture = new BackingAtlasTexture(renderer, atlasWidth, atlasHeight, manualMipmaps, filteringMode, PADDING / 2);
 
                 RectangleI bounds = new RectangleI(0, 0, WHITE_PIXEL_SIZE, WHITE_PIXEL_SIZE);
-                subTextureBounds.Add(bounds);
+                currentRowMaxY = bounds.Bottom + PADDING;
 
                 using (var whiteTex = new TextureRegion(atlasTexture, bounds, WrapMode.Repeat, WrapMode.Repeat))
                     // Generate white padding as if the white texture was wrapped, even though it isn't
@@ -110,7 +110,7 @@ namespace osu.Framework.Graphics.Textures
                 Debug.Assert(atlasTexture != null, "Atlas texture should not be null after findPosition().");
 
                 RectangleI bounds = new RectangleI(position.X, position.Y, width, height);
-                subTextureBounds.Add(bounds);
+                currentRowMaxY = Math.Max(currentRowMaxY, bounds.Bottom + PADDING);
 
                 return new TextureRegion(atlasTexture, bounds, wrapModeS, wrapModeT);
             }
@@ -158,12 +158,8 @@ namespace osu.Framework.Graphics.Textures
 
             if (currentPosition.X + width + PADDING > atlasWidth)
             {
-                int maxY = 0;
-
-                foreach (RectangleI bounds in subTextureBounds)
-                    maxY = Math.Max(maxY, bounds.Bottom + PADDING);
-
-                subTextureBounds.Clear();
+                int maxY = currentRowMaxY;
+                currentRowMaxY = 0;
                 currentPosition = new Vector2I(PADDING, maxY);
 
                 return findPosition(width, height);

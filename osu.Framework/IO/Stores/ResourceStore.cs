@@ -18,14 +18,17 @@ namespace osu.Framework.IO.Stores
         private readonly Dictionary<string, Action> actionList = new Dictionary<string, Action>();
 
         private readonly List<IResourceStore<T>> stores = new List<IResourceStore<T>>();
+        private volatile IResourceStore<T>[] storesSnapshot = Array.Empty<IResourceStore<T>>();
 
         private readonly List<string> searchExtensions = new List<string>();
+        private readonly bool usesDefaultFilenames;
 
         /// <summary>
         /// Initializes a resource store with no stores.
         /// </summary>
         public ResourceStore()
         {
+            usesDefaultFilenames = GetType() == typeof(ResourceStore<T>);
         }
 
         /// <summary>
@@ -33,6 +36,7 @@ namespace osu.Framework.IO.Stores
         /// </summary>
         /// <param name="store">The store.</param>
         public ResourceStore(IResourceStore<T> store = null)
+            : this()
         {
             if (store != null)
                 AddStore(store);
@@ -43,6 +47,7 @@ namespace osu.Framework.IO.Stores
         /// </summary>
         /// <param name="stores">The collection of stores.</param>
         public ResourceStore(IResourceStore<T>[] stores)
+            : this()
         {
             foreach (var resourceStore in stores)
                 AddStore(resourceStore);
@@ -67,7 +72,10 @@ namespace osu.Framework.IO.Stores
         public virtual void AddStore(IResourceStore<T> store)
         {
             lock (stores)
+            {
                 stores.Add(store);
+                storesSnapshot = stores.ToArray();
+            }
         }
 
         /// <summary>
@@ -77,7 +85,10 @@ namespace osu.Framework.IO.Stores
         public virtual void RemoveStore(IResourceStore<T> store)
         {
             lock (stores)
+            {
                 stores.Remove(store);
+                storesSnapshot = stores.ToArray();
+            }
         }
 
         public virtual async Task<T> GetAsync(string name, CancellationToken cancellationToken = default)
@@ -85,10 +96,37 @@ namespace osu.Framework.IO.Stores
             if (name == null)
                 return null;
 
+            var snapshot = storesSnapshot;
+
+            if (usesDefaultFilenames)
+            {
+                int extCount = searchExtensions.Count;
+
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    var store = snapshot[i];
+
+                    T result = await store.GetAsync(name, cancellationToken).ConfigureAwait(false);
+                    if (result != null)
+                        return result;
+
+                    for (int j = 0; j < extCount; j++)
+                    {
+                        result = await store.GetAsync(string.Concat(name, ".", searchExtensions[j]), cancellationToken).ConfigureAwait(false);
+                        if (result != null)
+                            return result;
+                    }
+                }
+
+                return null;
+            }
+
             var filenames = GetFilenames(name);
 
-            foreach (IResourceStore<T> store in getStores())
+            for (int i = 0; i < snapshot.Length; i++)
             {
+                var store = snapshot[i];
+
                 foreach (string f in filenames)
                 {
                     T result = await store.GetAsync(f, cancellationToken).ConfigureAwait(false);
@@ -110,10 +148,37 @@ namespace osu.Framework.IO.Stores
             if (name == null)
                 return null;
 
+            var snapshot = storesSnapshot;
+
+            if (usesDefaultFilenames)
+            {
+                int extCount = searchExtensions.Count;
+
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    var store = snapshot[i];
+
+                    T result = store.Get(name);
+                    if (result != null)
+                        return result;
+
+                    for (int j = 0; j < extCount; j++)
+                    {
+                        result = store.Get(string.Concat(name, ".", searchExtensions[j]));
+                        if (result != null)
+                            return result;
+                    }
+                }
+
+                return null;
+            }
+
             var filenames = GetFilenames(name);
 
-            foreach (IResourceStore<T> store in getStores())
+            for (int i = 0; i < snapshot.Length; i++)
             {
+                var store = snapshot[i];
+
                 foreach (string f in filenames)
                 {
                     T result = store.Get(f);
@@ -130,10 +195,37 @@ namespace osu.Framework.IO.Stores
             if (name == null)
                 return null;
 
+            var snapshot = storesSnapshot;
+
+            if (usesDefaultFilenames)
+            {
+                int extCount = searchExtensions.Count;
+
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    var store = snapshot[i];
+
+                    var result = store.GetStream(name);
+                    if (result != null)
+                        return result;
+
+                    for (int j = 0; j < extCount; j++)
+                    {
+                        result = store.GetStream(string.Concat(name, ".", searchExtensions[j]));
+                        if (result != null)
+                            return result;
+                    }
+                }
+
+                return null;
+            }
+
             var filenames = GetFilenames(name);
 
-            foreach (IResourceStore<T> store in getStores())
+            for (int i = 0; i < snapshot.Length; i++)
             {
+                var store = snapshot[i];
+
                 foreach (string f in filenames)
                 {
                     var result = store.GetStream(f);
@@ -183,11 +275,6 @@ namespace osu.Framework.IO.Stores
         public virtual IEnumerable<string> GetAvailableResources()
         {
             lock (stores) return stores.SelectMany(s => s.GetAvailableResources()).ExcludeSystemFileNames();
-        }
-
-        private IResourceStore<T>[] getStores()
-        {
-            lock (stores) return stores.ToArray();
         }
 
         #region IDisposable Support

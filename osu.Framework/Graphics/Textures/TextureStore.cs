@@ -170,9 +170,9 @@ namespace osu.Framework.Graphics.Textures
             {
                 lock (nestedStores)
                 {
-                    foreach (var nested in nestedStores)
+                    for (int i = 0; i < nestedStores.Count; i++)
                     {
-                        if ((texture = nested.Get(name, wrapModeS, wrapModeT)) != null)
+                        if ((texture = nestedStores[i].Get(name, wrapModeS, wrapModeT)) != null)
                             break;
                     }
                 }
@@ -189,9 +189,9 @@ namespace osu.Framework.Graphics.Textures
             {
                 lock (nestedStores)
                 {
-                    foreach (var nested in nestedStores)
+                    for (int i = 0; i < nestedStores.Count; i++)
                     {
-                        if ((stream = nested.GetStream(name)) != null)
+                        if ((stream = nestedStores[i].GetStream(name)) != null)
                             break;
                     }
                 }
@@ -210,7 +210,13 @@ namespace osu.Framework.Graphics.Textures
         {
             if (string.IsNullOrEmpty(name)) return null;
 
-            string key = $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+            string key = wrapModeS == WrapMode.None && wrapModeT == WrapMode.None
+                ? string.Concat(name, ":wrap-0-0")
+                : $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+
+            // Fast path: check cache before contending on retrievalCompletionSources.
+            if (TryGetCached(key, out var fastCached))
+                return fastCached;
 
             TaskCompletionSource<Texture> tcs = null;
             Task task;

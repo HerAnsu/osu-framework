@@ -33,14 +33,17 @@ namespace osu.Framework.IO.Stores
         protected readonly IResourceStore<TextureUpload> TextureLoader;
 
         public string FontName { get; }
+        private readonly string fontNamePrefix;
 
         public float? Baseline => Font?.Common.Base;
 
         protected readonly ResourceStore<byte[]> Store;
 
         [CanBeNull]
-        protected BitmapFont Font => completionSource.Task.GetResultSafely();
+        protected BitmapFont Font => fontLoaded ? cachedFont : completionSource.Task.GetResultSafely();
 
+        private BitmapFont cachedFont;
+        private volatile bool fontLoaded;
         private readonly TaskCompletionSource<BitmapFont> completionSource = new TaskCompletionSource<BitmapFont>();
 
         /// <summary>
@@ -67,6 +70,7 @@ namespace osu.Framework.IO.Stores
             TextureLoader = textureLoader;
 
             FontName = assetName?.Split('/').Last() ?? string.Empty;
+            fontNamePrefix = string.Concat(FontName, "/");
         }
 
         private Task fontLoadTask;
@@ -91,11 +95,15 @@ namespace osu.Framework.IO.Stores
                     }
                 }
 
+                cachedFont = font;
+                fontLoaded = true;
                 completionSource.SetResult(font);
             }
             catch (Exception ex)
             {
                 Logger.Error(ex, $"Couldn't load font asset from {AssetName}.");
+                cachedFont = null;
+                fontLoaded = true;
                 completionSource.SetResult(null);
                 throw;
             }
@@ -139,22 +147,24 @@ namespace osu.Framework.IO.Stores
 
         public TextureUpload Get(string name)
         {
-            if (Font == null) return null;
+            if (Font == null || string.IsNullOrEmpty(name)) return null;
 
-            if (name.Length > 1 && !name.StartsWith($@"{FontName}/", StringComparison.Ordinal))
+            if (name.Length > 1 && !name.StartsWith(fontNamePrefix, StringComparison.Ordinal))
                 return null;
 
-            return Font.Characters.TryGetValue(name.Last(), out Character c) ? LoadCharacter(c) : null;
+            return Font.Characters.TryGetValue(name[^1], out Character c) ? LoadCharacter(c) : null;
         }
 
         public virtual async Task<TextureUpload> GetAsync(string name, CancellationToken cancellationToken = default)
         {
-            if (name.Length > 1 && !name.StartsWith($@"{FontName}/", StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(name)) return null;
+
+            if (name.Length > 1 && !name.StartsWith(fontNamePrefix, StringComparison.Ordinal))
                 return null;
 
-            var bmFont = await completionSource.Task.ConfigureAwait(false);
+            var bmFont = fontLoaded ? cachedFont : await completionSource.Task.ConfigureAwait(false);
 
-            return bmFont.Characters.TryGetValue(name.Last(), out Character c)
+            return bmFont != null && bmFont.Characters.TryGetValue(name[^1], out Character c)
                 ? LoadCharacter(c)
                 : null;
         }

@@ -75,141 +75,119 @@ namespace osu.Framework.Graphics.Textures
 
             private void uploadVerticalPadding(ReadOnlySpan<Rgba32> upload, RectangleI middleBounds, int actualPadding, bool fillOpaque)
             {
-                RectangleI[] sideBoundsArray =
-                {
-                    new RectangleI(middleBounds.X, middleBounds.Y - actualPadding, middleBounds.Width, actualPadding).Intersect(atlasBounds), // Top
-                    new RectangleI(middleBounds.X, middleBounds.Y + middleBounds.Height, middleBounds.Width, actualPadding).Intersect(atlasBounds), // Bottom
-                };
+                uploadVerticalSide(upload, middleBounds, new RectangleI(middleBounds.X, middleBounds.Y - actualPadding, middleBounds.Width, actualPadding).Intersect(atlasBounds), 0, fillOpaque);
+                uploadVerticalSide(upload, middleBounds, new RectangleI(middleBounds.X, middleBounds.Y + middleBounds.Height, middleBounds.Width, actualPadding).Intersect(atlasBounds), (middleBounds.Height - 1) * middleBounds.Width, fillOpaque);
+            }
 
-                int[] sideIndices =
-                {
-                    0, // Top
-                    (middleBounds.Height - 1) * middleBounds.Width, // Bottom
-                };
+            private void uploadVerticalSide(ReadOnlySpan<Rgba32> upload, RectangleI middleBounds, RectangleI sideBounds, int index, bool fillOpaque)
+            {
+                if (sideBounds.IsEmpty)
+                    return;
 
-                for (int i = 0; i < 2; ++i)
-                {
-                    RectangleI sideBounds = sideBoundsArray[i];
+                int sideWidth = sideBounds.Width;
+                bool allTransparent = true;
 
-                    if (!sideBounds.IsEmpty)
+                for (int x = 0; x < sideWidth; ++x)
+                {
+                    if (!checkEdgeRGB(upload[index + x]))
                     {
-                        bool allTransparent = true;
-                        int index = sideIndices[i];
-
-                        var sideUpload = new MemoryAllocatorTextureUpload(sideBounds.Width, sideBounds.Height) { Bounds = sideBounds };
-                        var data = sideUpload.RawData;
-
-                        for (int y = 0; y < sideBounds.Height; ++y)
-                        {
-                            for (int x = 0; x < sideBounds.Width; ++x)
-                            {
-                                Rgba32 pixel = upload[index + x];
-                                allTransparent &= checkEdgeRGB(pixel);
-
-                                transferBorderPixel(ref data[y * sideBounds.Width + x], pixel, fillOpaque);
-                            }
-                        }
-
-                        // Only upload padding if the border isn't completely transparent.
-                        if (!allTransparent)
-                        {
-                            // For a texture atlas, we don't care about opacity, so we avoid
-                            // any computations related to it by assuming it to be mixed.
-                            base.SetData(sideUpload, WrapMode.None, WrapMode.None, Opacity.Mixed);
-                        }
+                        allTransparent = false;
+                        break;
                     }
                 }
+
+                // Skip allocating a MemoryAllocatorTextureUpload completely when the edge is transparent
+                // (also prevents leaking undisposed MemoryAllocatorTextureUpload buffers to finalizers).
+                if (allTransparent)
+                    return;
+
+                var sideUpload = new MemoryAllocatorTextureUpload(sideWidth, sideBounds.Height) { Bounds = sideBounds };
+                var data = sideUpload.RawData;
+
+                // Populate row 0 once, then replicate across all padding rows via Span.CopyTo.
+                for (int x = 0; x < sideWidth; ++x)
+                    transferBorderPixel(ref data[x], upload[index + x], fillOpaque);
+
+                var firstRow = data.Slice(0, sideWidth);
+                for (int y = 1; y < sideBounds.Height; ++y)
+                    firstRow.CopyTo(data.Slice(y * sideWidth, sideWidth));
+
+                // For a texture atlas, we don't care about opacity, so we avoid
+                // any computations related to it by assuming it to be mixed.
+                base.SetData(sideUpload, WrapMode.None, WrapMode.None, Opacity.Mixed);
             }
 
             private void uploadHorizontalPadding(ReadOnlySpan<Rgba32> upload, RectangleI middleBounds, int actualPadding, bool fillOpaque)
             {
-                RectangleI[] sideBoundsArray =
-                {
-                    new RectangleI(middleBounds.X - actualPadding, middleBounds.Y, actualPadding, middleBounds.Height).Intersect(atlasBounds), // Left
-                    new RectangleI(middleBounds.X + middleBounds.Width, middleBounds.Y, actualPadding, middleBounds.Height).Intersect(atlasBounds), // Right
-                };
+                uploadHorizontalSide(upload, middleBounds, new RectangleI(middleBounds.X - actualPadding, middleBounds.Y, actualPadding, middleBounds.Height).Intersect(atlasBounds), 0, fillOpaque);
+                uploadHorizontalSide(upload, middleBounds, new RectangleI(middleBounds.X + middleBounds.Width, middleBounds.Y, actualPadding, middleBounds.Height).Intersect(atlasBounds), middleBounds.Width - 1, fillOpaque);
+            }
 
-                int[] sideIndices =
-                {
-                    0, // Left
-                    middleBounds.Width - 1, // Right
-                };
+            private void uploadHorizontalSide(ReadOnlySpan<Rgba32> upload, RectangleI middleBounds, RectangleI sideBounds, int index, bool fillOpaque)
+            {
+                if (sideBounds.IsEmpty)
+                    return;
 
-                for (int i = 0; i < 2; ++i)
-                {
-                    RectangleI sideBounds = sideBoundsArray[i];
+                int stride = middleBounds.Width;
+                int sideHeight = sideBounds.Height;
+                bool allTransparent = true;
 
-                    if (!sideBounds.IsEmpty)
+                for (int y = 0; y < sideHeight; ++y)
+                {
+                    if (!checkEdgeRGB(upload[index + y * stride]))
                     {
-                        bool allTransparent = true;
-                        int index = sideIndices[i];
-
-                        var sideUpload = new MemoryAllocatorTextureUpload(sideBounds.Width, sideBounds.Height) { Bounds = sideBounds };
-                        var data = sideUpload.RawData;
-
-                        int stride = middleBounds.Width;
-
-                        for (int y = 0; y < sideBounds.Height; ++y)
-                        {
-                            for (int x = 0; x < sideBounds.Width; ++x)
-                            {
-                                Rgba32 pixel = upload[index + y * stride];
-
-                                allTransparent &= checkEdgeRGB(pixel);
-
-                                transferBorderPixel(ref data[y * sideBounds.Width + x], pixel, fillOpaque);
-                            }
-                        }
-
-                        // Only upload padding if the border isn't completely transparent.
-                        if (!allTransparent)
-                        {
-                            // For a texture atlas, we don't care about opacity, so we avoid
-                            // any computations related to it by assuming it to be mixed.
-                            base.SetData(sideUpload, WrapMode.None, WrapMode.None, Opacity.Mixed);
-                        }
+                        allTransparent = false;
+                        break;
                     }
                 }
+
+                // Skip allocating a MemoryAllocatorTextureUpload completely when the edge is transparent.
+                if (allTransparent)
+                    return;
+
+                int sideWidth = sideBounds.Width;
+                var sideUpload = new MemoryAllocatorTextureUpload(sideWidth, sideHeight) { Bounds = sideBounds };
+                var data = sideUpload.RawData;
+
+                for (int y = 0; y < sideHeight; ++y)
+                {
+                    Rgba32 pixel = default;
+                    transferBorderPixel(ref pixel, upload[index + y * stride], fillOpaque);
+                    data.Slice(y * sideWidth, sideWidth).Fill(pixel);
+                }
+
+                // For a texture atlas, we don't care about opacity, so we avoid
+                // any computations related to it by assuming it to be mixed.
+                base.SetData(sideUpload, WrapMode.None, WrapMode.None, Opacity.Mixed);
             }
 
             private void uploadCornerPadding(ReadOnlySpan<Rgba32> upload, RectangleI middleBounds, int actualPadding, bool fillOpaque)
             {
-                RectangleI[] cornerBoundsArray =
-                {
-                    new RectangleI(middleBounds.X - actualPadding, middleBounds.Y - actualPadding, actualPadding, actualPadding).Intersect(atlasBounds), // TopLeft
-                    new RectangleI(middleBounds.X + middleBounds.Width, middleBounds.Y - actualPadding, actualPadding, actualPadding).Intersect(atlasBounds), // TopRight
-                    new RectangleI(middleBounds.X - actualPadding, middleBounds.Y + middleBounds.Height, actualPadding, actualPadding).Intersect(atlasBounds), // BottomLeft
-                    new RectangleI(middleBounds.X + middleBounds.Width, middleBounds.Y + middleBounds.Height, actualPadding, actualPadding).Intersect(atlasBounds), // BottomRight
-                };
+                int bottomRowStart = (middleBounds.Height - 1) * middleBounds.Width;
+                int rightOffset = middleBounds.Width - 1;
 
-                int[] cornerIndices =
-                {
-                    0, // TopLeft
-                    middleBounds.Width - 1, // TopRight
-                    (middleBounds.Height - 1) * middleBounds.Width, // BottomLeft
-                    (middleBounds.Height - 1) * middleBounds.Width + middleBounds.Width - 1, // BottomRight
-                };
+                uploadCorner(upload[0], new RectangleI(middleBounds.X - actualPadding, middleBounds.Y - actualPadding, actualPadding, actualPadding).Intersect(atlasBounds), fillOpaque);
+                uploadCorner(upload[rightOffset], new RectangleI(middleBounds.X + middleBounds.Width, middleBounds.Y - actualPadding, actualPadding, actualPadding).Intersect(atlasBounds), fillOpaque);
+                uploadCorner(upload[bottomRowStart], new RectangleI(middleBounds.X - actualPadding, middleBounds.Y + middleBounds.Height, actualPadding, actualPadding).Intersect(atlasBounds), fillOpaque);
+                uploadCorner(upload[bottomRowStart + rightOffset], new RectangleI(middleBounds.X + middleBounds.Width, middleBounds.Y + middleBounds.Height, actualPadding, actualPadding).Intersect(atlasBounds), fillOpaque);
+            }
 
-                for (int i = 0; i < 4; ++i)
-                {
-                    RectangleI cornerBounds = cornerBoundsArray[i];
-                    int nCornerPixels = cornerBounds.Width * cornerBounds.Height;
-                    Rgba32 pixel = upload[cornerIndices[i]];
+            private void uploadCorner(Rgba32 pixel, RectangleI cornerBounds, bool fillOpaque)
+            {
+                int nCornerPixels = cornerBounds.Width * cornerBounds.Height;
 
-                    // Only upload if we have a non-zero size and if the colour isn't already transparent white
-                    if (nCornerPixels > 0 && !checkEdgeRGB(pixel))
-                    {
-                        var cornerUpload = new MemoryAllocatorTextureUpload(cornerBounds.Width, cornerBounds.Height) { Bounds = cornerBounds };
-                        var data = cornerUpload.RawData;
+                // Only upload if we have a non-zero size and if the colour isn't already transparent white
+                if (nCornerPixels <= 0 || checkEdgeRGB(pixel))
+                    return;
 
-                        for (int j = 0; j < nCornerPixels; ++j)
-                            transferBorderPixel(ref data[j], pixel, fillOpaque);
+                var cornerUpload = new MemoryAllocatorTextureUpload(cornerBounds.Width, cornerBounds.Height) { Bounds = cornerBounds };
+                Rgba32 borderPixel = default;
+                transferBorderPixel(ref borderPixel, pixel, fillOpaque);
+                cornerUpload.RawData.Slice(0, nCornerPixels).Fill(borderPixel);
 
-                        // For a texture atlas, we don't care about opacity, so we avoid
-                        // any computations related to it by assuming it to be mixed.
-                        base.SetData(cornerUpload, WrapMode.None, WrapMode.None, Opacity.Mixed);
-                    }
-                }
+                // For a texture atlas, we don't care about opacity, so we avoid
+                // any computations related to it by assuming it to be mixed.
+                base.SetData(cornerUpload, WrapMode.None, WrapMode.None, Opacity.Mixed);
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
