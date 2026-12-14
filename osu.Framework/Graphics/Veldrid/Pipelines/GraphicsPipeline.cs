@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Veldrid.Buffers;
@@ -18,12 +19,23 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
     /// </summary>
     internal class GraphicsPipeline : BasicPipeline
     {
+        private const int max_texture_units = 16;
+        private const int initial_resource_set_capacity = 8;
+
         private static readonly GlobalStatistic<int> stat_graphics_pipeline_created = GlobalStatistics.Get<int>(nameof(VeldridRenderer), "Total pipelines created");
 
         private readonly Dictionary<GraphicsPipelineDescription, Pipeline> pipelineCache = new Dictionary<GraphicsPipelineDescription, Pipeline>();
-        private readonly Dictionary<int, VeldridTextureResources> attachedTextures = new Dictionary<int, VeldridTextureResources>();
-        private readonly Dictionary<string, IVeldridUniformBuffer> attachedUniformBuffers = new Dictionary<string, IVeldridUniformBuffer>();
+        private readonly VeldridTextureResources?[] attachedTextures = new VeldridTextureResources?[max_texture_units];
+        private readonly List<(string Name, IVeldridUniformBuffer Buffer)> attachedUniformBuffers = new List<(string, IVeldridUniformBuffer)>(4);
         private readonly Dictionary<IVeldridUniformBuffer, uint> uniformBufferOffsets = new Dictionary<IVeldridUniformBuffer, uint>();
+        private readonly Dictionary<int, ResourceLayout[]> resourceLayoutArrays = new Dictionary<int, ResourceLayout[]>();
+
+        private ResourceSet?[] boundResourceSets = new ResourceSet?[initial_resource_set_capacity];
+        private uint[] boundResourceOffsets = new uint[initial_resource_set_capacity];
+        private bool[] boundResourceHasOffsets = new bool[initial_resource_set_capacity];
+        private PendingResourceBind[] pendingResourceBinds = new PendingResourceBind[initial_resource_set_capacity];
+
+        private uint attachedTextureMask;
 
         private GraphicsPipelineDescription pipelineDesc = new GraphicsPipelineDescription
         {
@@ -37,6 +49,8 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         private VeldridIndexBuffer? currentIndexBuffer;
         private DeviceBuffer? currentVertexBuffer;
         private VertexLayoutDescription currentVertexLayout;
+        private Pipeline? lastBoundPipeline;
+        private bool pipelineDescDirty = true;
 
         public GraphicsPipeline(VeldridDevice device)
             : base(device)
@@ -48,13 +62,19 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         {
             base.Begin();
 
-            attachedTextures.Clear();
+            Array.Clear(attachedTextures);
+            attachedTextureMask = 0;
             attachedUniformBuffers.Clear();
             uniformBufferOffsets.Clear();
+            Array.Clear(boundResourceSets);
+            Array.Clear(boundResourceOffsets);
+            Array.Clear(boundResourceHasOffsets);
             currentFrameBuffer = null;
             currentShader = null;
             currentIndexBuffer = null;
             currentVertexBuffer = null;
+            lastBoundPipeline = null;
+            pipelineDescDirty = true;
         }
 
         /// <summary>
@@ -75,7 +95,13 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// </summary>
         /// <param name="enabled">Whether the scissor test is enabled.</param>
         public void SetScissorState(bool enabled)
-            => pipelineDesc.RasterizerState.ScissorTestEnabled = enabled;
+        {
+            if (pipelineDesc.RasterizerState.ScissorTestEnabled == enabled)
+                return;
+
+            pipelineDesc.RasterizerState.ScissorTestEnabled = enabled;
+            pipelineDescDirty = true;
+        }
 
         /// <summary>
         /// Sets the active shader.
@@ -87,6 +113,11 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
 
             currentShader = shader;
             pipelineDesc.ShaderSet.Shaders = shader.Shaders;
+
+            var layouts = getResourceLayoutArray(shader.LayoutCount);
+            Array.Clear(layouts);
+            pipelineDesc.ResourceLayouts = layouts;
+            pipelineDescDirty = true;
         }
 
         /// <summary>
@@ -102,6 +133,7 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             pipelineDesc.BlendState.AttachmentStates[0].DestinationAlphaFactor = blendingParameters.DestinationAlpha.ToBlendFactor();
             pipelineDesc.BlendState.AttachmentStates[0].ColorFunction = blendingParameters.RGBEquation.ToBlendFunction();
             pipelineDesc.BlendState.AttachmentStates[0].AlphaFunction = blendingParameters.AlphaEquation.ToBlendFunction();
+            pipelineDescDirty = true;
         }
 
         /// <summary>
@@ -109,7 +141,10 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// </summary>
         /// <param name="blendingMask">The blending mask.</param>
         public void SetBlendMask(BlendingMask blendingMask)
-            => pipelineDesc.BlendState.AttachmentStates[0].ColorWriteMask = blendingMask.ToColorWriteMask();
+        {
+            pipelineDesc.BlendState.AttachmentStates[0].ColorWriteMask = blendingMask.ToColorWriteMask();
+            pipelineDescDirty = true;
+        }
 
         /// <summary>
         /// Sets the active viewport rectangle.
@@ -134,6 +169,7 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             pipelineDesc.DepthStencilState.DepthTestEnabled = depthInfo.DepthTest;
             pipelineDesc.DepthStencilState.DepthWriteEnabled = depthInfo.WriteDepth;
             pipelineDesc.DepthStencilState.DepthComparison = depthInfo.Function.ToComparisonKind();
+            pipelineDescDirty = true;
         }
 
         /// <summary>
@@ -149,6 +185,7 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             pipelineDesc.DepthStencilState.StencilBack.Fail = pipelineDesc.DepthStencilState.StencilFront.Fail = stencilInfo.StencilTestFailOperation.ToStencilOperation();
             pipelineDesc.DepthStencilState.StencilBack.DepthFail = pipelineDesc.DepthStencilState.StencilFront.DepthFail = stencilInfo.DepthTestFailOperation.ToStencilOperation();
             pipelineDesc.DepthStencilState.StencilBack.Comparison = pipelineDesc.DepthStencilState.StencilFront.Comparison = stencilInfo.TestFunction.ToComparisonKind();
+            pipelineDescDirty = true;
         }
 
         /// <summary>
@@ -162,7 +199,14 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             Framebuffer fb = frameBuffer?.Framebuffer ?? Device.SwapchainFramebuffer;
 
             Commands.SetFramebuffer(fb);
-            pipelineDesc.Outputs = fb.OutputDescription;
+            lastBoundPipeline = null;
+            Array.Clear(boundResourceSets);
+
+            if (!pipelineDesc.Outputs.Equals(fb.OutputDescription))
+            {
+                pipelineDesc.Outputs = fb.OutputDescription;
+                pipelineDescDirty = true;
+            }
         }
 
         /// <summary>
@@ -176,12 +220,17 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
                 return;
 
             Commands.SetVertexBuffer(0, buffer);
-            pipelineDesc.ShaderSet.VertexLayouts[0] = layout;
+
+            if (!layout.Equals(currentVertexLayout))
+            {
+                pipelineDesc.ShaderSet.VertexLayouts[0] = layout;
+                currentVertexLayout = layout;
+                pipelineDescDirty = true;
+            }
 
             FrameStatistics.Increment(StatisticsCounterType.VBufBinds);
 
             currentVertexBuffer = buffer;
-            currentVertexLayout = layout;
         }
 
         /// <summary>
@@ -207,7 +256,14 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             var resources = texture.GetResourceList();
 
             for (int i = 0; i < resources.Count; i++)
-                attachedTextures[unit++] = resources[i];
+            {
+                int targetUnit = unit++;
+                if ((uint)targetUnit < max_texture_units)
+                {
+                    attachedTextures[targetUnit] = resources[i];
+                    attachedTextureMask |= 1u << targetUnit;
+                }
+            }
         }
 
         /// <summary>
@@ -216,7 +272,18 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="name">The uniform block name.</param>
         /// <param name="buffer">The uniform buffer.</param>
         public void AttachUniformBuffer(string name, IVeldridUniformBuffer buffer)
-            => attachedUniformBuffers[name] = buffer;
+        {
+            for (int i = 0; i < attachedUniformBuffers.Count; i++)
+            {
+                if (ReferenceEquals(attachedUniformBuffers[i].Name, name) || attachedUniformBuffers[i].Name == name)
+                {
+                    attachedUniformBuffers[i] = (name, buffer);
+                    return;
+                }
+            }
+
+            attachedUniformBuffers.Add((name, buffer));
+        }
 
         /// <summary>
         /// Sets the offset of a uniform buffer.
@@ -249,56 +316,159 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             if (currentIndexBuffer == null)
                 throw new InvalidOperationException("No index buffer bound.");
 
-            pipelineDesc.PrimitiveTopology = topology;
-            Array.Resize(ref pipelineDesc.ResourceLayouts, currentShader.LayoutCount);
-
-            // Activate texture layouts.
-            foreach (var (unit, _) in attachedTextures)
+            if (pipelineDesc.PrimitiveTopology != topology)
             {
+                pipelineDesc.PrimitiveTopology = topology;
+                pipelineDescDirty = true;
+            }
+
+            ResourceLayout[] layouts = pipelineDesc.ResourceLayouts ?? getResourceLayoutArray(currentShader.LayoutCount);
+            if (layouts.Length != currentShader.LayoutCount)
+            {
+                layouts = getResourceLayoutArray(currentShader.LayoutCount);
+                Array.Clear(layouts);
+                pipelineDesc.ResourceLayouts = layouts;
+                pipelineDescDirty = true;
+            }
+
+            int pendingCount = 0;
+
+            // Resolve texture layouts and resources in a single pass.
+            uint mask = attachedTextureMask;
+            while (mask != 0)
+            {
+                int unit = BitOperations.TrailingZeroCount(mask);
+                mask &= mask - 1;
+
+                VeldridTextureResources? texture = attachedTextures[unit];
+                if (texture == null)
+                    continue;
+
                 var layout = currentShader.GetTextureLayout(unit);
                 if (layout == null)
                     continue;
 
-                pipelineDesc.ResourceLayouts[layout.Set] = layout.Layout;
+                if (layouts[layout.Set] != layout.Layout)
+                {
+                    layouts[layout.Set] = layout.Layout;
+                    pipelineDescDirty = true;
+                }
+
+                addPendingResource(ref pendingCount, new PendingResourceBind(layout.Set, texture.GetResourceSet(Factory, layout.Layout), 0, false));
             }
 
-            // Activate uniform buffer layouts.
-            foreach (var (name, _) in attachedUniformBuffers)
+            // Resolve uniform buffer layouts and resources in a single pass.
+            for (int i = 0; i < attachedUniformBuffers.Count; i++)
             {
+                var (name, buffer) = attachedUniformBuffers[i];
                 var layout = currentShader.GetUniformBufferLayout(name);
                 if (layout == null)
                     continue;
 
-                pipelineDesc.ResourceLayouts[layout.Set] = layout.Layout;
-            }
-
-            // Activate the pipeline.
-            Commands.SetPipeline(createPipeline());
-
-            // Activate texture resources.
-            foreach (var (unit, texture) in attachedTextures)
-            {
-                var layout = currentShader.GetTextureLayout(unit);
-                if (layout == null)
-                    continue;
-
-                Commands.SetGraphicsResourceSet((uint)layout.Set, texture.GetResourceSet(Factory, layout.Layout));
-            }
-
-            // Activate uniform buffer resources.
-            foreach (var (name, buffer) in attachedUniformBuffers)
-            {
-                var layout = currentShader.GetUniformBufferLayout(name);
-                if (layout == null)
-                    continue;
+                if (layouts[layout.Set] != layout.Layout)
+                {
+                    layouts[layout.Set] = layout.Layout;
+                    pipelineDescDirty = true;
+                }
 
                 uint bufferOffset = uniformBufferOffsets.GetValueOrDefault(buffer);
-                Commands.SetGraphicsResourceSet((uint)layout.Set, buffer.GetResourceSet(layout.Layout), 1, ref bufferOffset);
+                addPendingResource(ref pendingCount, new PendingResourceBind(layout.Set, buffer.GetResourceSet(layout.Layout), bufferOffset, true));
+            }
+
+            // Activate the pipeline only when its description changed or a different pipeline is needed.
+            if (pipelineDescDirty || lastBoundPipeline == null)
+            {
+                Pipeline pipeline = createPipeline();
+                pipelineDescDirty = false;
+
+                if (pipeline != lastBoundPipeline)
+                {
+                    Commands.SetPipeline(pipeline);
+                    lastBoundPipeline = pipeline;
+                    Array.Clear(boundResourceSets);
+                }
+            }
+
+            // Bind only resource sets that changed since the previous draw call.
+            for (int i = 0; i < pendingCount; i++)
+            {
+                PendingResourceBind bind = pendingResourceBinds[i];
+                int set = bind.Set;
+
+                ensureBoundResourceCapacity(set);
+
+                if (boundResourceSets[set] == bind.ResourceSet
+                    && boundResourceHasOffsets[set] == bind.HasOffset
+                    && (!bind.HasOffset || boundResourceOffsets[set] == bind.Offset))
+                {
+                    continue;
+                }
+
+                if (bind.HasOffset)
+                {
+                    uint offset = bind.Offset;
+                    Commands.SetGraphicsResourceSet((uint)set, bind.ResourceSet, 1, ref offset);
+                    boundResourceOffsets[set] = offset;
+                }
+                else
+                {
+                    Commands.SetGraphicsResourceSet((uint)set, bind.ResourceSet);
+                    boundResourceOffsets[set] = 0;
+                }
+
+                boundResourceSets[set] = bind.ResourceSet;
+                boundResourceHasOffsets[set] = bind.HasOffset;
             }
 
             int indexStart = currentIndexBuffer.TranslateToIndex(vertexStart);
             int indicesCount = currentIndexBuffer.TranslateToIndex(verticesCount);
             Commands.DrawIndexed((uint)indicesCount, 1, (uint)indexStart, vertexIndexOffset, 0);
+        }
+
+        private ResourceLayout[] getResourceLayoutArray(int count)
+        {
+            if (!resourceLayoutArrays.TryGetValue(count, out ResourceLayout[]? array))
+                resourceLayoutArrays[count] = array = new ResourceLayout[count];
+
+            return array;
+        }
+
+        private void addPendingResource(ref int count, PendingResourceBind bind)
+        {
+            if (count >= pendingResourceBinds.Length)
+                Array.Resize(ref pendingResourceBinds, pendingResourceBinds.Length * 2);
+
+            pendingResourceBinds[count++] = bind;
+        }
+
+        private void ensureBoundResourceCapacity(int set)
+        {
+            if (set < boundResourceSets.Length)
+                return;
+
+            int newSize = boundResourceSets.Length;
+            while (newSize <= set)
+                newSize *= 2;
+
+            Array.Resize(ref boundResourceSets, newSize);
+            Array.Resize(ref boundResourceOffsets, newSize);
+            Array.Resize(ref boundResourceHasOffsets, newSize);
+        }
+
+        private readonly struct PendingResourceBind
+        {
+            public readonly int Set;
+            public readonly ResourceSet ResourceSet;
+            public readonly uint Offset;
+            public readonly bool HasOffset;
+
+            public PendingResourceBind(int set, ResourceSet resourceSet, uint offset, bool hasOffset)
+            {
+                Set = set;
+                ResourceSet = resourceSet;
+                Offset = offset;
+                HasOffset = hasOffset;
+            }
         }
 
         private Pipeline createPipeline()

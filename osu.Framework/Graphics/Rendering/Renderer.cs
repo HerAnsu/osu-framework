@@ -105,13 +105,17 @@ namespace osu.Framework.Graphics.Rendering
 
         private readonly ConcurrentQueue<ScheduledDelegate> expensiveOperationQueue = new ConcurrentQueue<ScheduledDelegate>();
         private readonly ConcurrentQueue<INativeTexture> textureUploadQueue = new ConcurrentQueue<INativeTexture>();
+        private readonly ConcurrentDictionary<INativeTexture, byte> queuedUploadTextures = new ConcurrentDictionary<INativeTexture, byte>();
         private readonly RendererDisposalQueue disposalQueue = new RendererDisposalQueue();
 
         private readonly Scheduler resetScheduler = new Scheduler(() => ThreadSafety.IsDrawThread, new StopwatchClock(true)); // force no thread set until we are actually on the draw thread.
 
         private readonly DepthValue backBufferDepth = new DepthValue();
 
+        private const string global_uniforms_block_name = "g_GlobalUniforms";
+
         private readonly Dictionary<string, IUniformBuffer> boundUniformBuffers = new Dictionary<string, IUniformBuffer>();
+        private IUniformBuffer? boundGlobalUniformBuffer;
         private readonly Stack<IVertexBatch<TexturedVertex2D>> quadBatches = new Stack<IVertexBatch<TexturedVertex2D>>();
         private readonly List<IVertexBuffer> vertexBuffersInUse = new List<IVertexBuffer>();
         private readonly List<IVertexBatch> batchResetList = new List<IVertexBatch>();
@@ -227,6 +231,7 @@ namespace osu.Framework.Graphics.Rendering
             Shader = null;
 
             boundUniformBuffers.Clear();
+            boundGlobalUniformBuffer = null;
             viewportStack.Clear();
             projectionMatrixStack.Clear();
             maskingStack.Clear();
@@ -282,6 +287,7 @@ namespace osu.Framework.Graphics.Rendering
             // continue attempting to upload textures until enough uploads have been performed.
             while (textureUploadQueue.TryDequeue(out INativeTexture? texture))
             {
+                queuedUploadTextures.TryRemove(texture, out _);
                 statTextureUploadsDequeued.Value++;
 
                 if (!texture.Upload())
@@ -886,7 +892,7 @@ namespace osu.Framework.Graphics.Rendering
         /// <param name="texture">The texture to be uploaded.</param>
         internal void EnqueueTextureUpload(INativeTexture texture)
         {
-            if (!IsInitialised || textureUploadQueue.Contains(texture))
+            if (!IsInitialised || !queuedUploadTextures.TryAdd(texture, 0))
                 return;
 
             textureUploadQueue.Enqueue(texture);
@@ -1016,7 +1022,7 @@ namespace osu.Framework.Graphics.Rendering
                 globalUniformsChanged = false;
             }
 
-            Shader.BindUniformBlock("g_GlobalUniforms", globalUniformBuffer!);
+            Shader.BindUniformBlock(global_uniforms_block_name, globalUniformBuffer!);
 
             DrawVerticesImplementation(topology, vertexStart, verticesCount);
 
@@ -1090,13 +1096,25 @@ namespace osu.Framework.Graphics.Rendering
 
         public void BindUniformBuffer(string blockName, IUniformBuffer buffer)
         {
-            if (boundUniformBuffers.TryGetValue(blockName, out IUniformBuffer? current) && current == buffer)
+            bool isGlobal = ReferenceEquals(blockName, global_uniforms_block_name) || blockName == global_uniforms_block_name;
+
+            if (isGlobal)
+            {
+                if (boundGlobalUniformBuffer == buffer)
+                    return;
+            }
+            else if (boundUniformBuffers.TryGetValue(blockName, out IUniformBuffer? current) && current == buffer)
+            {
                 return;
+            }
 
             FlushCurrentBatch(FlushBatchSource.BindBuffer);
             SetUniformBufferImplementation(blockName, buffer);
 
-            boundUniformBuffers[blockName] = buffer;
+            if (isGlobal)
+                boundGlobalUniformBuffer = buffer;
+            else
+                boundUniformBuffers[blockName] = buffer;
         }
 
         protected abstract void SetUniformBufferImplementation(string blockName, IUniformBuffer buffer);

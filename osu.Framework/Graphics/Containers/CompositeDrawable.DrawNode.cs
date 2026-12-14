@@ -74,22 +74,19 @@ namespace osu.Framework.Graphics.Containers
             {
                 base.ApplyState();
 
-                if (!Source.Masking && (Source.BorderThickness != 0.0f || Source.EdgeEffect.Type != EdgeEffectType.None))
-                    throw new InvalidOperationException("Can not have border effects/edge effects if masking is disabled.");
+                if (Source.Masking)
+                {
+                    Vector3 scale = DrawInfo.MatrixInverse.ExtractScale();
+                    float blendRange = Source.MaskingSmoothness * (scale.X + scale.Y) / 2;
 
-                Vector3 scale = DrawInfo.MatrixInverse.ExtractScale();
-                float blendRange = Source.MaskingSmoothness * (scale.X + scale.Y) / 2;
+                    // Calculate a shrunk rectangle which is free from corner radius/smoothing/border effects
+                    float shrinkage = Source.CornerRadius - Source.CornerRadius * cos_45 + blendRange + Source.borderThickness;
 
-                // Calculate a shrunk rectangle which is free from corner radius/smoothing/border effects
-                float shrinkage = Source.CornerRadius - Source.CornerRadius * cos_45 + blendRange + Source.borderThickness;
+                    // Normalise to handle negative sizes, and clamp the shrinkage to prevent size from going negative.
+                    RectangleF shrunkDrawRectangle = Source.DrawRectangle.Normalize();
+                    shrunkDrawRectangle = shrunkDrawRectangle.Shrink(new Vector2(Math.Min(shrunkDrawRectangle.Width / 2, shrinkage), Math.Min(shrunkDrawRectangle.Height / 2, shrinkage)));
 
-                // Normalise to handle negative sizes, and clamp the shrinkage to prevent size from going negative.
-                RectangleF shrunkDrawRectangle = Source.DrawRectangle.Normalize();
-                shrunkDrawRectangle = shrunkDrawRectangle.Shrink(new Vector2(Math.Min(shrunkDrawRectangle.Width / 2, shrinkage), Math.Min(shrunkDrawRectangle.Height / 2, shrinkage)));
-
-                maskingInfo = !Source.Masking
-                    ? null
-                    : new MaskingInfo
+                    maskingInfo = new MaskingInfo
                     {
                         ScreenSpaceAABB = Source.ScreenSpaceDrawQuad.AABB,
                         MaskingRect = Source.DrawRectangle.Normalize(),
@@ -105,6 +102,14 @@ namespace osu.Framework.Graphics.Containers
                         BlendRange = blendRange,
                         AlphaExponent = 1,
                     };
+                }
+                else
+                {
+                    if (Source.BorderThickness != 0.0f || Source.EdgeEffect.Type != EdgeEffectType.None)
+                        throw new InvalidOperationException("Can not have border effects/edge effects if masking is disabled.");
+
+                    maskingInfo = null;
+                }
 
                 edgeEffect = Source.EdgeEffect;
                 screenSpaceMaskingQuad = null;

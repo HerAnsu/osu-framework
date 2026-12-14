@@ -25,6 +25,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
     internal class VeldridTexture : IVeldridTexture
     {
         private readonly Queue<ITextureUpload> uploadQueue = new Queue<ITextureUpload>();
+        private volatile bool hasPendingUploads;
 
         IRenderer INativeTexture.Renderer => Renderer;
         TextureFilteringMode INativeTexture.FilteringMode => filteringMode;
@@ -203,6 +204,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
                 bool requireUpload = uploadQueue.Count == 0;
                 uploadQueue.Enqueue(upload);
+                hasPendingUploads = true;
 
                 if (requireUpload && !BypassTextureUploadQueueing)
                     Renderer.EnqueueTextureUpload(this);
@@ -211,7 +213,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
         public bool Upload()
         {
-            if (!Available)
+            if (!Available || !hasPendingUploads)
                 return false;
 
             // We should never run raw Veldrid calls on another thread than the draw thread due to race conditions.
@@ -385,14 +387,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             return uploadedRegions.Count != 0;
         }
 
-        public bool UploadComplete
-        {
-            get
-            {
-                lock (uploadQueue)
-                    return uploadQueue.Count == 0;
-            }
-        }
+        public bool UploadComplete => !hasPendingUploads;
 
         /// <summary>
         /// Whether the texture is currently queued for upload.
@@ -405,11 +400,16 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             {
                 if (uploadQueue.Count == 0)
                 {
+                    hasPendingUploads = false;
                     upload = null;
                     return false;
                 }
 
                 upload = uploadQueue.Dequeue();
+
+                if (uploadQueue.Count == 0)
+                    hasPendingUploads = false;
+
                 return true;
             }
         }

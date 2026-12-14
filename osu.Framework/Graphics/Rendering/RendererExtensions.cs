@@ -35,25 +35,7 @@ namespace osu.Framework.Graphics.Rendering
             if (!renderer.BindTexture(texture))
                 return;
 
-            RectangleF texRect = texture.GetTextureRect(textureRect);
-            Vector2 inflationAmount = inflationPercentage.HasValue ? new Vector2(inflationPercentage.Value.X * texRect.Width, inflationPercentage.Value.Y * texRect.Height) : Vector2.Zero;
-
-            // If clamp to edge is active, allow the texture coordinates to penetrate by half the repeated atlas margin width
-            if (renderer.CurrentWrapModeS == WrapMode.ClampToEdge || renderer.CurrentWrapModeT == WrapMode.ClampToEdge)
-            {
-                Vector2 inflationVector = Vector2.Zero;
-
-                const int mipmap_padding_requirement = (1 << IRenderer.MAX_MIPMAP_LEVELS) / 2;
-
-                if (renderer.CurrentWrapModeS == WrapMode.ClampToEdge)
-                    inflationVector.X = mipmap_padding_requirement / (float)texture.Width;
-                if (renderer.CurrentWrapModeT == WrapMode.ClampToEdge)
-                    inflationVector.Y = mipmap_padding_requirement / (float)texture.Height;
-                texRect = texRect.Inflate(inflationVector);
-            }
-
-            RectangleF coordRect = texture.GetTextureRect(textureCoords ?? textureRect);
-            RectangleF inflatedCoordRect = coordRect.Inflate(inflationAmount);
+            prepareTextureRects(renderer, texture, textureRect, inflationPercentage, textureCoords, out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount);
 
             vertexAction ??= renderer.DefaultQuadBatch.AddAction;
 
@@ -64,38 +46,31 @@ namespace osu.Framework.Graphics.Rendering
             SRGBColour topColour = (drawColour.TopLeft + drawColour.TopRight) / 2;
             SRGBColour bottomColour = (drawColour.BottomLeft + drawColour.BottomRight) / 2;
 
-            vertexAction(new TexturedVertex2D(renderer)
+            var vertex = new TexturedVertex2D(renderer)
             {
-                Position = vertexTriangle.P0,
-                TexturePosition = new Vector2((inflatedCoordRect.Left + inflatedCoordRect.Right) / 2, inflatedCoordRect.Top),
                 TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
                 BlendRange = inflationAmount,
-                Colour = topColour.SRGB,
-            });
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = vertexTriangle.P1,
-                TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = inflationAmount,
-                Colour = drawColour.BottomLeft.SRGB,
-            });
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = (vertexTriangle.P1 + vertexTriangle.P2) / 2,
-                TexturePosition = new Vector2((inflatedCoordRect.Left + inflatedCoordRect.Right) / 2, inflatedCoordRect.Bottom),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = inflationAmount,
-                Colour = bottomColour.SRGB,
-            });
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = vertexTriangle.P2,
-                TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = inflationAmount,
-                Colour = drawColour.BottomRight.SRGB,
-            });
+            };
+
+            vertex.Position = vertexTriangle.P0;
+            vertex.TexturePosition = new Vector2((inflatedCoordRect.Left + inflatedCoordRect.Right) / 2, inflatedCoordRect.Top);
+            vertex.Colour = topColour.SRGB;
+            vertexAction(vertex);
+
+            vertex.Position = vertexTriangle.P1;
+            vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
+            vertex.Colour = drawColour.BottomLeft.SRGB;
+            vertexAction(vertex);
+
+            vertex.Position = (vertexTriangle.P1 + vertexTriangle.P2) / 2;
+            vertex.TexturePosition = new Vector2((inflatedCoordRect.Left + inflatedCoordRect.Right) / 2, inflatedCoordRect.Bottom);
+            vertex.Colour = bottomColour.SRGB;
+            vertexAction(vertex);
+
+            vertex.Position = vertexTriangle.P2;
+            vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
+            vertex.Colour = drawColour.BottomRight.SRGB;
+            vertexAction(vertex);
 
             long area = (long)vertexTriangle.Area;
 
@@ -125,8 +100,52 @@ namespace osu.Framework.Graphics.Rendering
             if (!renderer.BindTexture(texture))
                 return;
 
-            RectangleF texRect = texture.GetTextureRect(textureRect);
-            Vector2 inflationAmount = inflationPercentage.HasValue ? new Vector2(inflationPercentage.Value.X * texRect.Width, inflationPercentage.Value.Y * texRect.Height) : Vector2.Zero;
+            prepareTextureRects(renderer, texture, textureRect, inflationPercentage, textureCoords, out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount);
+            Vector2 blendRange = blendRangeOverride ?? inflationAmount;
+
+            vertexAction ??= renderer.DefaultQuadBatch.AddAction;
+
+            var vertex = new TexturedVertex2D(renderer)
+            {
+                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
+                BlendRange = blendRange,
+            };
+
+            vertex.Position = vertexQuad.BottomLeft;
+            vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
+            vertex.Colour = drawColour.BottomLeft.SRGB;
+            vertexAction(vertex);
+
+            vertex.Position = vertexQuad.BottomRight;
+            vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
+            vertex.Colour = drawColour.BottomRight.SRGB;
+            vertexAction(vertex);
+
+            vertex.Position = vertexQuad.TopRight;
+            vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top);
+            vertex.Colour = drawColour.TopRight.SRGB;
+            vertexAction(vertex);
+
+            vertex.Position = vertexQuad.TopLeft;
+            vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
+            vertex.Colour = drawColour.TopLeft.SRGB;
+            vertexAction(vertex);
+
+            long area = (long)vertexQuad.Area;
+
+            // Area may incorrect return a negative value, so guard against that case for now.
+            // See https://sentry.ppy.sh/organizations/ppy/issues/5739.
+            if (area > 0)
+                FrameStatistics.Add(StatisticsCounterType.Pixels, area);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void prepareTextureRects(IRenderer renderer, Texture texture, RectangleF? textureRect, Vector2? inflationPercentage, RectangleF? textureCoords,
+                                                out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount)
+        {
+            RectangleF baseTexRect = texture.GetTextureRect(textureRect);
+            texRect = baseTexRect;
+            inflationAmount = inflationPercentage.HasValue ? new Vector2(inflationPercentage.Value.X * texRect.Width, inflationPercentage.Value.Y * texRect.Height) : Vector2.Zero;
 
             // If clamp to edge is active, allow the texture coordinates to penetrate by half the repeated atlas margin width
             if (renderer.CurrentWrapModeS == WrapMode.ClampToEdge || renderer.CurrentWrapModeT == WrapMode.ClampToEdge)
@@ -139,54 +158,12 @@ namespace osu.Framework.Graphics.Rendering
                     inflationVector.X = mipmap_padding_requirement / (float)texture.Width;
                 if (renderer.CurrentWrapModeT == WrapMode.ClampToEdge)
                     inflationVector.Y = mipmap_padding_requirement / (float)texture.Height;
+
                 texRect = texRect.Inflate(inflationVector);
             }
 
-            RectangleF coordRect = texture.GetTextureRect(textureCoords ?? textureRect);
-            RectangleF inflatedCoordRect = coordRect.Inflate(inflationAmount);
-            Vector2 blendRange = blendRangeOverride ?? inflationAmount;
-
-            vertexAction ??= renderer.DefaultQuadBatch.AddAction;
-
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = vertexQuad.BottomLeft,
-                TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = blendRange,
-                Colour = drawColour.BottomLeft.SRGB,
-            });
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = vertexQuad.BottomRight,
-                TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = blendRange,
-                Colour = drawColour.BottomRight.SRGB,
-            });
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = vertexQuad.TopRight,
-                TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = blendRange,
-                Colour = drawColour.TopRight.SRGB,
-            });
-            vertexAction(new TexturedVertex2D(renderer)
-            {
-                Position = vertexQuad.TopLeft,
-                TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top),
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = blendRange,
-                Colour = drawColour.TopLeft.SRGB,
-            });
-
-            long area = (long)vertexQuad.Area;
-
-            // Area may incorrect return a negative value, so guard against that case for now.
-            // See https://sentry.ppy.sh/organizations/ppy/issues/5739.
-            if (area > 0)
-                FrameStatistics.Add(StatisticsCounterType.Pixels, area);
+            RectangleF coordRect = textureCoords.HasValue ? texture.GetTextureRect(textureCoords) : baseTexRect;
+            inflatedCoordRect = coordRect.Inflate(inflationAmount);
         }
 
         /// <summary>
