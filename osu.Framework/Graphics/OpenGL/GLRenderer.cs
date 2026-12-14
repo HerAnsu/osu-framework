@@ -60,7 +60,7 @@ namespace osu.Framework.Graphics.OpenGL
 
         private int backbufferFramebuffer;
 
-        private readonly Dictionary<string, IGLUniformBuffer> boundUniformBuffers = new Dictionary<string, IGLUniformBuffer>();
+        private readonly List<(string Name, IGLUniformBuffer Buffer)> boundUniformBuffers = new List<(string, IGLUniformBuffer)>(4);
         private bool? lastBlendingEnabledState;
         private int lastBoundVertexArray;
 
@@ -193,7 +193,20 @@ namespace osu.Framework.Graphics.OpenGL
         }
 
         protected override void SetUniformBufferImplementation(string blockName, IUniformBuffer buffer)
-            => boundUniformBuffers[blockName] = (IGLUniformBuffer)buffer;
+        {
+            var glBuffer = (IGLUniformBuffer)buffer;
+
+            for (int i = 0; i < boundUniformBuffers.Count; i++)
+            {
+                if (ReferenceEquals(boundUniformBuffers[i].Name, blockName) || boundUniformBuffers[i].Name == blockName)
+                {
+                    boundUniformBuffers[i] = (blockName, glBuffer);
+                    return;
+                }
+            }
+
+            boundUniformBuffers.Add((blockName, glBuffer));
+        }
 
         protected override bool SetTextureImplementation(INativeTexture? texture, int unit)
         {
@@ -269,8 +282,9 @@ namespace osu.Framework.Graphics.OpenGL
             int currentUniformBinding = 0;
             int currentStorageBinding = 0;
 
-            foreach ((string name, IGLUniformBuffer buffer) in boundUniformBuffers)
+            for (int i = 0; i < boundUniformBuffers.Count; i++)
             {
+                (string name, IGLUniformBuffer buffer) = boundUniformBuffers[i];
                 if (glShader.GetUniformBlockIndex(name) is not int index)
                     continue;
 

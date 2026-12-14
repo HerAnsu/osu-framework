@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using ManagedBass;
 using ManagedBass.Mix;
 using ManagedBass.Wasapi;
@@ -27,6 +28,12 @@ namespace osu.Framework.Threading
         }
 
         public override bool IsCurrent => ThreadSafety.IsAudioThread;
+
+        protected sealed override void OnInitialize()
+        {
+            if (OperatingSystem.IsWindows())
+                Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
+        }
 
         internal sealed override void MakeCurrent()
         {

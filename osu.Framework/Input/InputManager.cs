@@ -139,6 +139,7 @@ namespace osu.Framework.Input
         public SlimReadOnlyListWrapper<Drawable> NonPositionalInputQueue => buildNonPositionalInputQueue();
 
         private readonly Dictionary<MouseButton, MouseButtonEventManager> mouseButtonEventManagers = new Dictionary<MouseButton, MouseButtonEventManager>();
+        private readonly List<MouseButtonEventManager> draggableMouseButtonManagers = new List<MouseButtonEventManager>();
         private readonly Dictionary<Key, KeyEventManager> keyButtonEventManagers = new Dictionary<Key, KeyEventManager>();
         private readonly Dictionary<TouchSource, TouchEventManager> touchEventManagers = new Dictionary<TouchSource, TouchEventManager>();
         private readonly Dictionary<TabletPenButton, TabletPenButtonEventManager> tabletPenButtonEventManagers = new Dictionary<TabletPenButton, TabletPenButtonEventManager>();
@@ -174,6 +175,9 @@ namespace osu.Framework.Input
                 manager.GetInputQueue = () => PositionalInputQueue;
 
                 mouseButtonEventManagers.Add(button, manager);
+
+                if (manager.EnableDrag)
+                    draggableMouseButtonManagers.Add(manager);
             }
         }
 
@@ -994,16 +998,19 @@ namespace osu.Framework.Input
             var state = e.State;
             var mouse = state.Mouse;
 
-            foreach (var h in InputHandlers)
+            if (!InputHandlers.IsDefaultOrEmpty)
             {
-                if (h.Enabled.Value && h is INeedsMousePositionFeedback handler)
-                    handler.FeedbackMousePositionChange(mouse.Position, h == mouseSource);
+                foreach (var h in InputHandlers)
+                {
+                    if (h.Enabled.Value && h is INeedsMousePositionFeedback handler)
+                        handler.FeedbackMousePositionChange(mouse.Position, h == mouseSource);
+                }
             }
 
             handleMouseMove(state, e.LastPosition);
 
-            foreach (var manager in mouseButtonEventManagers.Values)
-                manager.HandlePositionChange(state, e.LastPosition);
+            for (int i = 0; i < draggableMouseButtonManagers.Count; i++)
+                draggableMouseButtonManagers[i].HandlePositionChange(state, e.LastPosition);
 
             if (isApplyingPendingInputs)
             {

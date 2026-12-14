@@ -240,6 +240,8 @@ namespace osu.Framework.Platform.SDL3
             // SDL activates it by default on some platforms: https://github.com/libsdl-org/SDL/blob/release-2.0.16/src/video/SDL_video.c#L573-L582
             // so we deactivate it on startup.
             SDL_StopTextInput(SDLWindowHandle).LogErrorIfFailed();
+            textInputActive = false;
+            actualRelativeMouseMode = false;
 
             graphicsSurface.Initialise();
 
@@ -340,7 +342,7 @@ namespace osu.Framework.Platform.SDL3
 
                 case SDL_EventType.SDL_EVENT_KEY_DOWN:
                 case SDL_EventType.SDL_EVENT_KEY_UP:
-                    if (!SDL_TextInputActive(SDLWindowHandle))
+                    if (RuntimeInfo.IsDesktop ? !textInputActive : !SDL_TextInputActive(SDLWindowHandle))
                     {
                         handleKeyboardEvent(e.key);
                         logFilteredEvent(e);

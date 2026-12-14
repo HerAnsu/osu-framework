@@ -36,7 +36,7 @@ namespace osu.Framework.Threading
         protected sealed override void OnInitialize()
         {
             if (OperatingSystem.IsWindows())
-                Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
+                Thread.CurrentThread.Priority = ThreadPriority.Highest;
         }
 
         public override bool IsCurrent => ThreadSafety.IsInputThread;

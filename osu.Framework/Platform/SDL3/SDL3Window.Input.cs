@@ -33,6 +33,8 @@ namespace osu.Framework.Platform.SDL3
         }
 
         private bool relativeMouseMode;
+        private bool actualRelativeMouseMode;
+        private volatile bool textInputActive;
 
         /// <summary>
         /// Set the state of SDL3's RelativeMouseMode (https://wiki.libsdl.org/SDL_SetRelativeMouseMode).
@@ -51,7 +53,11 @@ namespace osu.Framework.Platform.SDL3
                     throw new InvalidOperationException($"Cannot set {nameof(RelativeMouseMode)} to true when the cursor is not hidden via {nameof(CursorState)}.");
 
                 relativeMouseMode = value;
-                ScheduleCommand(() => SDL_SetWindowRelativeMouseMode(SDLWindowHandle, value).LogErrorIfFailed());
+                ScheduleCommand(() =>
+                {
+                    if (SDL_SetWindowRelativeMouseMode(SDLWindowHandle, value).LogErrorIfFailed())
+                        actualRelativeMouseMode = value;
+                });
                 updateCursorConfinement();
             }
         }
@@ -207,10 +213,15 @@ namespace osu.Framework.Platform.SDL3
             else
                 SDL_ClearProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN).LogErrorIfFailed();
 
-            SDL_StartTextInputWithProperties(SDLWindowHandle, props).LogErrorIfFailed();
+            if (SDL_StartTextInputWithProperties(SDLWindowHandle, props).LogErrorIfFailed())
+                textInputActive = true;
         });
 
-        public void StopTextInput() => ScheduleCommand(() => SDL_StopTextInput(SDLWindowHandle).LogErrorIfFailed());
+        public void StopTextInput() => ScheduleCommand(() =>
+        {
+            if (SDL_StopTextInput(SDLWindowHandle).LogErrorIfFailed())
+                textInputActive = false;
+        });
 
         /// <summary>
         /// Resets internal state of the platform-native IME.
@@ -218,12 +229,15 @@ namespace osu.Framework.Platform.SDL3
         /// </summary>
         public virtual void ResetIme() => ScheduleCommand(() =>
         {
-            SDL_StopTextInput(SDLWindowHandle).LogErrorIfFailed();
+            if (SDL_StopTextInput(SDLWindowHandle).LogErrorIfFailed())
+                textInputActive = false;
 
-            if (currentTextInputProperties is SDL_PropertiesID props)
-                SDL_StartTextInputWithProperties(SDLWindowHandle, props).LogErrorIfFailed();
-            else
-                SDL_StartTextInput(SDLWindowHandle).LogErrorIfFailed();
+            bool restarted = currentTextInputProperties is SDL_PropertiesID props
+                ? SDL_StartTextInputWithProperties(SDLWindowHandle, props).LogErrorIfFailed()
+                : SDL_StartTextInput(SDLWindowHandle).LogErrorIfFailed();
+
+            if (restarted)
+                textInputActive = true;
         });
 
         public void SetTextInputRect(RectangleF rect) => ScheduleCommand(() =>
@@ -493,7 +507,7 @@ namespace osu.Framework.Platform.SDL3
 
         private void handleMouseMotionEvent(SDL_MouseMotionEvent evtMotion)
         {
-            if (!SDL_GetWindowRelativeMouseMode(SDLWindowHandle))
+            if (!actualRelativeMouseMode)
                 MouseMove?.Invoke(new Vector2(evtMotion.x * Scale, evtMotion.y * Scale));
             else
                 MouseMoveRelative?.Invoke(new Vector2(evtMotion.xrel * Scale, evtMotion.yrel * Scale));
