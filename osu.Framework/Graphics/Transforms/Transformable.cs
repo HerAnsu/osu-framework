@@ -84,15 +84,7 @@ namespace osu.Framework.Graphics.Transforms
                 if (targetGroupingTrackers != null)
                 {
                     for (int j = 0; j < targetGroupingTrackers.Count; j++)
-                    {
-                        var tracker = targetGroupingTrackers[j];
-                        for (int i = 0; i < tracker.Transforms.Count; i++)
-                        {
-                            var t = tracker.Transforms[i];
-                            if (t.EndTime > max)
-                                max = t.EndTime + 1; //adding 1ms here ensures we can expire on the current frame without issue.
-                        }
-                    }
+                        max = targetGroupingTrackers[j].UpdateLatestTransformEndTime(max);
                 }
 
                 return max;

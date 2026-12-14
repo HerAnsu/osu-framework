@@ -59,20 +59,46 @@ namespace osu.Framework.Graphics.Transforms
 
         private static double findTForX(double time, double x1, double x2)
         {
-            double left = 0.0, right = 1.0, currentT = 0;
+            if (time <= 0.0)
+                return 0.0;
 
-            for (int i = 0; i < 100; i++)
+            if (time >= 1.0)
+                return 1.0;
+
+            double ax = 1.0 - 3.0 * x2 + 3.0 * x1;
+            double bx = 3.0 * x2 - 6.0 * x1;
+            double cx = 3.0 * x1;
+
+            double left = 0.0;
+            double right = 1.0;
+            double currentT = time;
+
+            // Newton-Raphson with guaranteed bracketed bisection fallback.
+            for (int i = 0; i < 64; i++)
             {
-                currentT = left + (right - left) / 2;
-                double currentX = evaluateBezier(currentT, x1, x2) - time;
+                double currentX = ((ax * currentT + bx) * currentT + cx) * currentT - time;
 
-                if (currentX > 0)
+                if (Math.Abs(currentX) <= 1e-9)
+                    return currentT;
+
+                if (currentX > 0.0)
                     right = currentT;
                 else
                     left = currentT;
 
-                if (Math.Abs(currentX) <= 0.0000001)
-                    break;
+                double slope = (3.0 * ax * currentT + 2.0 * bx) * currentT + cx;
+
+                if (slope > 1e-6)
+                {
+                    double nextT = currentT - currentX / slope;
+                    if (nextT > left && nextT < right)
+                    {
+                        currentT = nextT;
+                        continue;
+                    }
+                }
+
+                currentT = (left + right) * 0.5;
             }
 
             return currentT;

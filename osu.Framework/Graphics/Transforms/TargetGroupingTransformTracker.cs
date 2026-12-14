@@ -22,6 +22,20 @@ namespace osu.Framework.Graphics.Transforms
         /// </summary>
         public IReadOnlyList<Transform> Transforms => transforms;
 
+        internal double UpdateLatestTransformEndTime(double max)
+        {
+            int count = transforms.Count;
+
+            for (int i = 0; i < count; i++)
+            {
+                double endTime = transforms[i].EndTime;
+                if (endTime > max)
+                    max = endTime + 1; //adding 1ms here ensures we can expire on the current frame without issue.
+            }
+
+            return max;
+        }
+
         /// <summary>
         /// The member this instance is tracking.
         /// </summary>
@@ -83,10 +97,18 @@ namespace osu.Framework.Graphics.Transforms
             if (transforms.Count == 0)
                 return;
 
-            if (!rewinding && cachedMinLastAppliedIndex >= transforms.Count)
-                return;
+            if (!rewinding)
+            {
+                if (cachedMinLastAppliedIndex >= transforms.Count)
+                    return;
 
-            if (rewinding && !transformable.RemoveCompletedTransforms)
+                if (time < transforms[cachedMinLastAppliedIndex].StartTime)
+                    return;
+            }
+
+            bool removeCompleted = transformable.RemoveCompletedTransforms;
+
+            if (rewinding && !removeCompleted)
             {
                 resetLastAppliedCache();
 
@@ -135,12 +157,12 @@ namespace osu.Framework.Graphics.Transforms
             {
                 var t = transforms[i];
 
-                bool tCanRewind = !transformable.RemoveCompletedTransforms && t.Rewindable;
-
-                bool flushAppliedCache = false;
-
                 if (time < t.StartTime)
                     break;
+
+                bool tCanRewind = !removeCompleted && t.Rewindable;
+
+                bool flushAppliedCache = false;
 
                 if (!t.Applied)
                 {
@@ -301,32 +323,54 @@ namespace osu.Framework.Graphics.Transforms
         {
             resetLastAppliedCache();
 
+            int count = transforms.Count;
+            if (count == 0)
+                return;
+
             if (targetMember == null)
             {
-                for (int i = 0; i < transforms.Count; i++)
-                {
-                    var t = transforms[i];
+                // `transforms` is sorted by StartTime, so matching transforms form a contiguous suffix.
+                int firstToRemove = count;
+                while (firstToRemove > 0 && transforms[firstToRemove - 1].StartTime >= time)
+                    firstToRemove--;
 
-                    if (t.StartTime >= time)
+                if (firstToRemove < count)
+                {
+                    for (int i = firstToRemove; i < count; i++)
                     {
-                        transforms.RemoveAt(i--);
+                        var t = transforms[i];
                         if (t.AbortTargetSequence != null)
                             enqueueRemovalAction(t.AbortTargetSequence, isAbort: true);
+                    }
+
+                    if (firstToRemove == 0)
+                    {
+                        transforms.Clear();
+                    }
+                    else
+                    {
+                        for (int i = count - 1; i >= firstToRemove; i--)
+                            transforms.RemoveAt(i);
                     }
                 }
             }
             else
             {
-                for (int i = 0; i < transforms.Count; i++)
+                int firstToCheck = count;
+                while (firstToCheck > 0 && transforms[firstToCheck - 1].StartTime >= time)
+                    firstToCheck--;
+
+                for (int i = firstToCheck; i < count; i++)
                 {
                     var t = transforms[i];
+                    if (t.TargetMember == targetMember && t.AbortTargetSequence != null)
+                        enqueueRemovalAction(t.AbortTargetSequence, isAbort: true);
+                }
 
-                    if (t.TargetMember == targetMember && t.StartTime >= time)
-                    {
-                        transforms.RemoveAt(i--);
-                        if (t.AbortTargetSequence != null)
-                            enqueueRemovalAction(t.AbortTargetSequence, isAbort: true);
-                    }
+                for (int i = count - 1; i >= firstToCheck; i--)
+                {
+                    if (transforms[i].TargetMember == targetMember)
+                        transforms.RemoveAt(i);
                 }
             }
 
