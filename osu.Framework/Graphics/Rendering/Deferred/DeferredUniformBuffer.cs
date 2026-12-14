@@ -23,6 +23,11 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         private TData data;
         private ChunkReference currentChunk;
+        private bool hasUploadedThisFrame;
+
+        private ChunkReference lastChunk;
+        private ResourceLayout? lastLayout;
+        private ResourceSet? lastResourceSet;
 
         public DeferredUniformBuffer(DeferredRenderer renderer)
         {
@@ -37,12 +42,26 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             set
             {
                 data = value;
+                hasUploadedThisFrame = true;
 
                 renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, this, value));
                 renderer.RegisterUniformBufferForReset(this);
 
                 FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
             }
+        }
+
+        public void EnsureDataUploaded()
+        {
+            if (hasUploadedThisFrame)
+                return;
+
+            hasUploadedThisFrame = true;
+
+            renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, this, data));
+            renderer.RegisterUniformBufferForReset(this);
+
+            FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
         }
 
         public UniformBufferReference Write(in MemoryReference memory)
@@ -53,16 +72,24 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         ResourceSet IVeldridUniformBuffer.GetResourceSet(ResourceLayout layout)
         {
-            if (bufferChunks.TryGetValue((currentChunk, layout), out ResourceSet? existing))
-                return existing;
+            if (lastResourceSet != null && ReferenceEquals(lastLayout, layout) && lastChunk.Equals(currentChunk))
+                return lastResourceSet;
 
-            return bufferChunks[(currentChunk, layout)] = renderer.Factory.CreateResourceSet(
-                new ResourceSetDescription(
-                    layout,
-                    new DeviceBufferRange(
-                        currentChunk.Buffer,
-                        currentChunk.Offset,
-                        currentChunk.Size)));
+            if (!bufferChunks.TryGetValue((currentChunk, layout), out ResourceSet? existing))
+            {
+                existing = bufferChunks[(currentChunk, layout)] = renderer.Factory.CreateResourceSet(
+                    new ResourceSetDescription(
+                        layout,
+                        new DeviceBufferRange(
+                            currentChunk.Buffer,
+                            currentChunk.Offset,
+                            currentChunk.Size)));
+            }
+
+            lastChunk = currentChunk;
+            lastLayout = layout;
+            lastResourceSet = existing;
+            return existing;
         }
 
         void IVeldridUniformBuffer.ResetCounters()
@@ -76,12 +103,19 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                 }
             }
 
-            foreach (var key in dead_chunks)
-                bufferChunks.Remove(key);
+            if (dead_chunks.Count > 0)
+            {
+                foreach (var key in dead_chunks)
+                    bufferChunks.Remove(key);
 
-            data = default;
+                dead_chunks.Clear();
+                lastResourceSet = null;
+                lastLayout = null;
+                lastChunk = default;
+            }
+
             currentChunk = default;
-            dead_chunks.Clear();
+            hasUploadedThisFrame = false;
         }
 
         ~DeferredUniformBuffer()

@@ -8,7 +8,7 @@ using Veldrid;
 
 namespace osu.Framework.Graphics.Veldrid.Buffers
 {
-    internal interface IVeldridVertexBuffer<in T> : IVertexBuffer, IDisposable
+    internal interface IVeldridVertexBuffer<T> : IVertexBuffer, IDisposable
         where T : unmanaged, IEquatable<T>, IVertex
     {
         /// <summary>
@@ -27,7 +27,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         /// <param name="vertexIndex">The index of the vertex.</param>
         /// <param name="vertex">The vertex.</param>
         /// <returns>Whether synchronisation for this vertex is required. If true, <see cref="UpdateRange"/> should be called with this vertex included.</returns>
-        bool SetVertex(int vertexIndex, T vertex);
+        bool SetVertex(int vertexIndex, in T vertex);
 
         /// <summary>
         /// Populates the vertices at the specified range to the GPU buffer.

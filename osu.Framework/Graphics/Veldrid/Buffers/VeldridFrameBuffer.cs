@@ -2,8 +2,8 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Textures;
@@ -25,6 +25,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         private readonly VeldridTexture colourTarget;
         private readonly bool externalColourTarget;
         private readonly int mipLevel;
+        private readonly FramebufferAttachmentDescription[] colorTargets = new FramebufferAttachmentDescription[1];
         private Texture? depthTarget;
 
         private Vector2 size = Vector2.One;
@@ -39,8 +40,16 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 
                 size = value;
 
+                int prevWidth = colourTarget.Width;
+                int prevHeight = colourTarget.Height;
+
                 colourTarget.Width = (int)Math.Ceiling(size.X);
                 colourTarget.Height = (int)Math.Ceiling(size.Y);
+
+                // Avoid destroying and recreating GPU textures/framebuffers when fractional size changes map to the same integer dimensions.
+                if (colourTarget.Width == prevWidth && colourTarget.Height == prevHeight)
+                    return;
+
                 colourTarget.SetData(new TextureUpload());
                 colourTarget.Upload();
 
@@ -88,9 +97,14 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
                 depthTarget = renderer.Factory.CreateTexture(ref depthDescription);
             }
 
+            var resources = colourTarget.GetResourceList();
+            Debug.Assert(resources.Count == 1);
+
+            colorTargets[0] = new FramebufferAttachmentDescription(resources[0].Texture, 0, (uint)mipLevel);
+
             FramebufferDescription description = new FramebufferDescription
             {
-                ColorTargets = new[] { new FramebufferAttachmentDescription(colourTarget.GetResourceList().Single().Texture, 0, (uint)mipLevel) },
+                ColorTargets = colorTargets,
                 DepthTarget = depthTarget == null ? null : new FramebufferAttachmentDescription(depthTarget, 0)
             };
 

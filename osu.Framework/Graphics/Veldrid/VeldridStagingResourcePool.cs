@@ -42,13 +42,13 @@ namespace osu.Framework.Graphics.Veldrid
             // freed.
             for (int i = available.Count - 1; i >= 0; i--)
             {
-                var existing = available[i];
+                PooledUsage existing = available[i];
 
                 if (match(existing.Resource, state))
                 {
                     existing.FrameUsageIndex = currentExecutionIndex;
 
-                    available.Remove(existing);
+                    available.RemoveAt(i);
                     used.Add(existing);
 
                     resource = existing.Resource;
@@ -79,13 +79,13 @@ namespace osu.Framework.Graphics.Veldrid
 
             if (available.Count > 0)
             {
-                var item = available[0];
+                PooledUsage item = available[0];
                 ulong framesSinceUsage = executionIndex - item.FrameUsageIndex;
 
                 if (framesSinceUsage >= Rendering.Renderer.RESOURCE_FREE_NO_USAGE_LENGTH)
                 {
                     item.Resource.Dispose();
-                    available.Remove(item);
+                    available.RemoveAt(0);
                 }
             }
 
@@ -98,19 +98,46 @@ namespace osu.Framework.Graphics.Veldrid
         /// <param name="executionIndex">The finished execution index.</param>
         private void executionFinished(ulong executionIndex)
         {
-            for (int i = 0; i < used.Count; i++)
+            int count = used.Count;
+
+            if (count > 0)
             {
-                var item = used[i];
+                int writeIndex = 0;
 
-                // Usages are sequential so we can stop checking after the usage exceeding the index.
-                if (item.FrameUsageIndex > executionIndex)
-                    break;
+                for (int i = 0; i < count; i++)
+                {
+                    PooledUsage item = used[i];
 
-                if (item.FrameUsageIndex != executionIndex)
-                    continue;
+                    // Usages are sequential so we can copy the remaining tail directly once FrameUsageIndex exceeds executionIndex.
+                    if (item.FrameUsageIndex > executionIndex)
+                    {
+                        if (writeIndex != i)
+                        {
+                            for (int j = i; j < count; j++)
+                                used[writeIndex++] = used[j];
+                        }
+                        else
+                        {
+                            writeIndex = count;
+                        }
 
-                available.Add(item);
-                used.RemoveAt(i--);
+                        break;
+                    }
+
+                    if (item.FrameUsageIndex == executionIndex)
+                    {
+                        available.Add(item);
+                        continue;
+                    }
+
+                    if (writeIndex != i)
+                        used[writeIndex] = item;
+
+                    writeIndex++;
+                }
+
+                if (writeIndex < count)
+                    used.RemoveRange(writeIndex, count - writeIndex);
             }
 
             updateStats();
@@ -122,7 +149,7 @@ namespace osu.Framework.Graphics.Veldrid
             usageStat.Value.CountInUse = used.Count;
         }
 
-        private class PooledUsage
+        private struct PooledUsage
         {
             /// <summary>
             /// The tracked resource.

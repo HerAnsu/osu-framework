@@ -13,12 +13,13 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
     internal class VeldridShaderStorageBufferObject<TData> : IShaderStorageBufferObject<TData>, IVeldridUniformBuffer
         where TData : unmanaged, IEquatable<TData>
     {
+        private static readonly uint element_size = (uint)Marshal.SizeOf<TData>();
+
         public int Size { get; }
 
         private readonly TData[] data;
         private readonly DeviceBuffer buffer;
         private readonly VeldridRenderer renderer;
-        private readonly uint elementSize;
 
         public VeldridShaderStorageBufferObject(VeldridRenderer renderer, int uboSize, int ssboSize)
         {
@@ -26,17 +27,15 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 
             this.renderer = renderer;
 
-            elementSize = (uint)Marshal.SizeOf(default(TData));
-
             if (renderer.UseStructuredBuffers)
             {
                 Size = ssboSize;
-                buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(elementSize * Size), BufferUsage.StructuredBufferReadOnly | BufferUsage.Dynamic, elementSize, true));
+                buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(element_size * Size), BufferUsage.StructuredBufferReadOnly | BufferUsage.Dynamic, element_size, true));
             }
             else
             {
                 Size = uboSize;
-                buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(elementSize * Size), BufferUsage.UniformBuffer | BufferUsage.Dynamic));
+                buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(element_size * Size), BufferUsage.UniformBuffer | BufferUsage.Dynamic));
             }
 
             data = new TData[Size];
@@ -80,16 +79,29 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             if (changeBeginIndex == -1)
                 return;
 
-            renderer.BufferUpdateCommands.UpdateBuffer(buffer, (uint)(changeBeginIndex * elementSize), data.AsSpan().Slice(changeBeginIndex, changeCount));
+            renderer.BufferUpdateCommands.UpdateBuffer(buffer, (uint)(changeBeginIndex * element_size), data.AsSpan().Slice(changeBeginIndex, changeCount));
 
             changeBeginIndex = -1;
             changeCount = 0;
         }
 
+        private ResourceLayout? cachedLayout;
+        private ResourceSet? cachedResourceSet;
+
         public ResourceSet GetResourceSet(ResourceLayout layout)
         {
             flushChanges();
-            return renderer.Factory.CreateResourceSet(new ResourceSetDescription(layout, buffer));
+
+            if (cachedResourceSet == null || !ReferenceEquals(cachedLayout, layout))
+            {
+                if (cachedResourceSet != null)
+                    renderer.ScheduleDisposal(static s => s.Dispose(), cachedResourceSet);
+
+                cachedLayout = layout;
+                cachedResourceSet = renderer.Factory.CreateResourceSet(new ResourceSetDescription(layout, buffer));
+            }
+
+            return cachedResourceSet;
         }
 
         public void ResetCounters()
@@ -98,6 +110,10 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 
         public void Dispose()
         {
+            cachedResourceSet?.Dispose();
+            cachedResourceSet = null;
+            cachedLayout = null;
+
             buffer.Dispose();
         }
     }

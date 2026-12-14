@@ -3,6 +3,7 @@
 
 using System;
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using osuTK.Graphics.ES30;
 using osu.Framework.Statistics;
 using osu.Framework.Development;
@@ -41,9 +42,13 @@ namespace osu.Framework.Graphics.OpenGL.Buffers
         /// <param name="vertexIndex">The index of the vertex.</param>
         /// <param name="vertex">The vertex.</param>
         /// <returns>Whether the vertex changed.</returns>
-        public bool SetVertex(int vertexIndex, T vertex)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool SetVertex(int vertexIndex, in T vertex)
         {
-            ref var currentVertex = ref getMemory().Span[vertexIndex];
+            if (memoryOwner == null || LastUseFrameIndex != Renderer.FrameIndex)
+                ensureMemoryForFrame();
+
+            ref var currentVertex = ref vertexMemory.Span[vertexIndex];
             bool isNewVertex = !currentVertex.Equals(vertex);
 
             currentVertex = vertex;
@@ -149,6 +154,12 @@ namespace osu.Framework.Graphics.OpenGL.Buffers
 
         private ref Memory<T> getMemory()
         {
+            ensureMemoryForFrame();
+            return ref vertexMemory;
+        }
+
+        private void ensureMemoryForFrame()
+        {
             ThreadSafety.EnsureDrawThread();
 
             if (!InUse)
@@ -160,8 +171,6 @@ namespace osu.Framework.Graphics.OpenGL.Buffers
             }
 
             LastUseFrameIndex = Renderer.FrameIndex;
-
-            return ref vertexMemory;
         }
 
         public ulong LastUseFrameIndex { get; private set; }

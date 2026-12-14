@@ -40,6 +40,18 @@ namespace osu.Framework.Graphics.Veldrid.Textures
                 memoryLease = NativeMemoryTracker.AddMemory(this, Width * Height * 3 / 2);
                 resourceList = new VeldridTextureResources[3];
 
+                var samplerDescription = new SamplerDescription
+                {
+                    AddressModeU = SamplerAddressMode.Clamp,
+                    AddressModeV = SamplerAddressMode.Clamp,
+                    AddressModeW = SamplerAddressMode.Clamp,
+                    Filter = SamplerFilter.MinLinearMagLinearMipLinear,
+                    MinimumLod = 0,
+                    MaximumLod = IRenderer.MAX_MIPMAP_LEVELS,
+                    MaximumAnisotropy = 0,
+                };
+                var sharedSampler = Renderer.GetOrCreateSampler(in samplerDescription);
+
                 for (uint i = 0; i < resourceList.Length; i++)
                 {
                     int width = videoUpload.GetPlaneWidth(i);
@@ -50,16 +62,8 @@ namespace osu.Framework.Graphics.Veldrid.Textures
                     (
                         Renderer,
                         Renderer.Factory.CreateTexture(TextureDescription.Texture2D((uint)width, (uint)height, 1, 1, PixelFormat.R8UNorm, Usages)),
-                        Renderer.Factory.CreateSampler(new SamplerDescription
-                        {
-                            AddressModeU = SamplerAddressMode.Clamp,
-                            AddressModeV = SamplerAddressMode.Clamp,
-                            AddressModeW = SamplerAddressMode.Clamp,
-                            Filter = SamplerFilter.MinLinearMagLinearMipLinear,
-                            MinimumLod = 0,
-                            MaximumLod = IRenderer.MAX_MIPMAP_LEVELS,
-                            MaximumAnisotropy = 0,
-                        })
+                        sharedSampler,
+                        ownsSampler: false
                     );
 
                     textureSize += countPixels;

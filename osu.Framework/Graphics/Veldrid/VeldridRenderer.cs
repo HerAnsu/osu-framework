@@ -62,6 +62,7 @@ namespace osu.Framework.Graphics.Veldrid
             => veldridDevice.SurfaceType;
 
         private readonly List<IVeldridUniformBuffer> uniformBufferResetList = new List<IVeldridUniformBuffer>();
+        private readonly Dictionary<SamplerDescription, Sampler> samplerCache = new Dictionary<SamplerDescription, Sampler>();
 
         private VeldridDevice veldridDevice = null!;
         private GraphicsPipeline graphicsPipeline = null!;
@@ -171,7 +172,10 @@ namespace osu.Framework.Graphics.Veldrid
             // flushing the texture upload commands here before a draw call fixes the corruption, and there's no explanation as to why that's the case,
             // but there is nothing to be lost in flushing here except for a frame that contains many sprites with Texture.BypassTextureUploadQueue = true.
             // until that appears to be problem, let's just flush here.
-            flushTextureUploadPipeline();
+            // On Direct3D11, textureUploadPipeline is always submitted before graphicsPipeline in FinishFrame(),
+            // so batching all uploads into a single command list submission avoids mid-frame SubmitCommands/Fence overhead.
+            if (Device.BackendType != GraphicsBackend.Direct3D11)
+                flushTextureUploadPipeline();
 
             graphicsPipeline.DrawVertices(topology.ToPrimitiveTopology(), vertexStart, verticesCount);
         }
@@ -288,6 +292,18 @@ namespace osu.Framework.Graphics.Veldrid
 
         void IVeldridRenderer.UnbindShader(VeldridShader shader)
             => UnbindShader(shader);
+
+        public Sampler GetOrCreateSampler(in SamplerDescription description)
+        {
+            if (!samplerCache.TryGetValue(description, out Sampler? sampler))
+            {
+                var desc = description;
+                sampler = Factory.CreateSampler(ref desc);
+                samplerCache.Add(description, sampler);
+            }
+
+            return sampler;
+        }
 
         void IVeldridRenderer.EnqueueTextureUpload(VeldridTexture texture)
             => EnqueueTextureUpload(texture);

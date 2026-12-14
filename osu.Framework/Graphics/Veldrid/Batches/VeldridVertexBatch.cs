@@ -30,8 +30,6 @@ namespace osu.Framework.Graphics.Veldrid.Batches
         /// </summary>
         private readonly List<IVeldridVertexBuffer<T>>[] vertexBuffers = new List<IVeldridVertexBuffer<T>>[FrameworkEnvironment.VertexBufferCount ?? vertex_buffer_count];
 
-        private List<IVeldridVertexBuffer<T>> currentVertexBuffers => vertexBuffers[renderer.FrameIndex % (ulong)vertexBuffers.Length];
-
         /// <summary>
         /// The number of vertices in each VertexBuffer.
         /// </summary>
@@ -45,6 +43,10 @@ namespace osu.Framework.Graphics.Veldrid.Batches
         private int currentBufferIndex;
         private int currentVertexIndex;
         private int currentDrawIndex;
+
+        private ulong cachedFrameIndex = ulong.MaxValue;
+        private List<IVeldridVertexBuffer<T>>? cachedFrameBuffers;
+        private IVeldridVertexBuffer<T>? currentBuffer;
 
         private readonly VeldridRenderer renderer;
         private readonly PrimitiveTopology primitiveType;
@@ -91,6 +93,9 @@ namespace osu.Framework.Graphics.Veldrid.Batches
             currentBufferIndex = 0;
             currentVertexIndex = 0;
             currentDrawIndex = 0;
+            cachedFrameIndex = ulong.MaxValue;
+            cachedFrameBuffers = null;
+            currentBuffer = null;
         }
 
         protected IVeldridVertexBuffer<T> CreateVertexBuffer(VeldridRenderer renderer)
@@ -108,9 +113,7 @@ namespace osu.Framework.Graphics.Veldrid.Batches
         {
             renderer.SetActiveBatch(this);
 
-            var buffers = currentVertexBuffers;
-
-            if (buffers.Count > 0 && currentVertexIndex >= buffers[currentBufferIndex].Size)
+            if (currentVertexIndex >= Size)
             {
                 Draw();
                 FrameStatistics.Increment(StatisticsCounterType.VBufOverflow);
@@ -118,13 +121,12 @@ namespace osu.Framework.Graphics.Veldrid.Batches
                 currentBufferIndex++;
                 currentVertexIndex = 0;
                 currentDrawIndex = 0;
+                currentBuffer = null;
             }
 
-            // currentIndex will change after Draw() above, so this cannot be in an else-condition
-            if (currentBufferIndex >= buffers.Count)
-                buffers.Add(CreateVertexBuffer(renderer));
+            IVeldridVertexBuffer<T> buffer = currentBuffer ?? resolveCurrentBuffer();
 
-            if (buffers[currentBufferIndex].SetVertex(currentVertexIndex, v))
+            if (buffer.SetVertex(currentVertexIndex, in v))
             {
                 if (synchronisationBeginIndex == -1)
                     synchronisationBeginIndex = currentVertexIndex;
@@ -133,6 +135,22 @@ namespace osu.Framework.Graphics.Veldrid.Batches
             }
 
             ++currentVertexIndex;
+        }
+
+        private IVeldridVertexBuffer<T> resolveCurrentBuffer()
+        {
+            ulong frameIndex = renderer.FrameIndex;
+
+            if (cachedFrameIndex != frameIndex || cachedFrameBuffers == null)
+            {
+                cachedFrameIndex = frameIndex;
+                cachedFrameBuffers = vertexBuffers[frameIndex % (ulong)vertexBuffers.Length];
+            }
+
+            if (currentBufferIndex >= cachedFrameBuffers.Count)
+                cachedFrameBuffers.Add(CreateVertexBuffer(renderer));
+
+            return currentBuffer = cachedFrameBuffers[currentBufferIndex];
         }
 
         /// <summary>
@@ -150,7 +168,7 @@ namespace osu.Framework.Graphics.Veldrid.Batches
             if (countToDraw == 0)
                 return 0;
 
-            IVeldridVertexBuffer<T> buffer = currentVertexBuffers[currentBufferIndex];
+            IVeldridVertexBuffer<T> buffer = currentBuffer ?? resolveCurrentBuffer();
 
             if (synchronisationBeginIndex >= 0)
                 buffer.UpdateRange(synchronisationBeginIndex, synchronisationEndIndex);

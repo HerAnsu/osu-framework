@@ -30,6 +30,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         public GraphicsPipeline Graphics { get; private set; } = null!;
 
         private readonly HashSet<IVeldridUniformBuffer> uniformBufferResetList = new HashSet<IVeldridUniformBuffer>();
+        private readonly Dictionary<SamplerDescription, Sampler> samplerCache = new Dictionary<SamplerDescription, Sampler>();
         private readonly Stack<DrawNode> drawNodeStack = new Stack<DrawNode>();
         private VeldridStagingTexturePool texturePool = null!;
 
@@ -82,7 +83,12 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             => ((DeferredFrameBuffer)frameBuffer).DeleteResources();
 
         protected override void SetUniformBufferImplementation(string blockName, IUniformBuffer buffer)
-            => Context.EnqueueEvent(SetUniformBufferEvent.Create(this, blockName, buffer));
+        {
+            if (buffer is IDeferredUniformBuffer deferredBuffer)
+                deferredBuffer.EnsureDataUploaded();
+
+            Context.EnqueueEvent(SetUniformBufferEvent.Create(this, blockName, buffer));
+        }
 
         public override void DrawVerticesImplementation(PrimitiveTopology type, int vertexStart, int verticesCount)
         {
@@ -130,6 +136,18 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         void IVeldridRenderer.UpdateTexture(Texture texture, int x, int y, int width, int height, int level, IntPtr data, int rowLengthInBytes)
             => Graphics.UpdateTexture(texturePool, texture, x, y, width, height, level, data, rowLengthInBytes);
+
+        public Sampler GetOrCreateSampler(in SamplerDescription description)
+        {
+            if (!samplerCache.TryGetValue(description, out Sampler? sampler))
+            {
+                var desc = description;
+                sampler = Factory.CreateSampler(ref desc);
+                samplerCache.Add(description, sampler);
+            }
+
+            return sampler;
+        }
 
         void IVeldridRenderer.EnqueueTextureUpload(VeldridTexture texture)
             => EnqueueTextureUpload(texture);

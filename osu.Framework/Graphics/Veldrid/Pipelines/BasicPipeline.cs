@@ -91,19 +91,29 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
 
         private void updatePendingExecutions()
         {
-            for (int i = 0; i < pendingExecutions.Count; i++)
+            int count = pendingExecutions.Count;
+            int writeIndex = 0;
+
+            for (int i = 0; i < count; i++)
             {
                 var fence = pendingExecutions[i];
 
                 if (!fence.Fence.Signaled)
+                {
+                    if (writeIndex != i)
+                        pendingExecutions[writeIndex] = fence;
+                    writeIndex++;
                     continue;
+                }
 
                 ExecutionFinished?.Invoke(fence.Index);
 
                 Device.ResetFence(fence.Fence);
                 fencePool.Enqueue(fence.Fence);
-                pendingExecutions.RemoveAt(i--);
             }
+
+            if (writeIndex < count)
+                pendingExecutions.RemoveRange(writeIndex, count - writeIndex);
         }
 
         /// <summary>
@@ -156,12 +166,21 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
                     void* srcPtr = data.ToPointer();
                     void* dstPtr = mappedData.Data.ToPointer();
 
-                    for (int i = 0; i < height; i++)
+                    if (rowLengthInBytes == mappedData.RowPitch)
                     {
-                        Unsafe.CopyBlockUnaligned(dstPtr, srcPtr, mappedData.RowPitch);
+                        Buffer.MemoryCopy(srcPtr, dstPtr, mappedData.SizeInBytes, (long)height * rowLengthInBytes);
+                    }
+                    else
+                    {
+                        uint copyBytes = Math.Min((uint)rowLengthInBytes, mappedData.RowPitch);
 
-                        srcPtr = Unsafe.Add<byte>(srcPtr, rowLengthInBytes);
-                        dstPtr = Unsafe.Add<byte>(dstPtr, (int)mappedData.RowPitch);
+                        for (int i = 0; i < height; i++)
+                        {
+                            Unsafe.CopyBlockUnaligned(dstPtr, srcPtr, copyBytes);
+
+                            srcPtr = Unsafe.Add<byte>(srcPtr, rowLengthInBytes);
+                            dstPtr = Unsafe.Add<byte>(dstPtr, (int)mappedData.RowPitch);
+                        }
                     }
                 }
                 finally

@@ -87,6 +87,13 @@ namespace osu.Framework.Graphics.Veldrid
         void UpdateTexture(Texture texture, int x, int y, int width, int height, int level, IntPtr data, int rowLengthInBytes);
 
         /// <summary>
+        /// Gets or creates a cached <see cref="Sampler"/> matching the given <paramref name="description"/>.
+        /// Returned samplers are owned by the renderer and must not be disposed by callers.
+        /// </summary>
+        /// <param name="description">The sampler description.</param>
+        Sampler GetOrCreateSampler(in SamplerDescription description);
+
+        /// <summary>
         /// Enqueues as texture to be uploaded.
         /// </summary>
         /// <param name="texture">The texture.</param>

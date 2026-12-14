@@ -55,8 +55,6 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
         private readonly bool manualMipmaps;
 
-        private readonly List<RectangleI> uploadedRegions = new List<RectangleI>();
-
         private readonly SamplerFilter nativeFilteringMode;
         private readonly TextureFilteringMode filteringMode;
         private readonly PixelFormat nativePixelFormat;
@@ -219,15 +217,14 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             // We should never run raw Veldrid calls on another thread than the draw thread due to race conditions.
             ThreadSafety.EnsureDrawThread();
 
-            uploadedRegions.Clear();
+            bool didUpload = false;
 
             while (tryGetNextUpload(out ITextureUpload? upload))
             {
                 using (upload)
                 {
                     DoUpload(upload);
-
-                    uploadedRegions.Add(upload.Bounds);
+                    didUpload = true;
                 }
             }
 
@@ -376,7 +373,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
             #region Veldrid-provided mipmap generation
 
-            if (uploadedRegions.Count != 0 && !manualMipmaps)
+            if (didUpload && !manualMipmaps)
             {
                 Debug.Assert(resources != null);
                 Renderer.GenerateMipmaps(this);
@@ -384,7 +381,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
             #endregion
 
-            return uploadedRegions.Count != 0;
+            return didUpload;
         }
 
         public bool UploadComplete => !hasPendingUploads;
@@ -454,13 +451,14 @@ namespace osu.Framework.Graphics.Veldrid.Textures
                 MaximumAnisotropy = 0,
             };
 
-            return Renderer.Factory.CreateSampler(ref samplerDescription);
+            return Renderer.GetOrCreateSampler(in samplerDescription);
         }
 
         protected virtual void DoUpload(ITextureUpload upload)
         {
             Texture? texture = resources?.Texture;
             Sampler? sampler = resources?.Sampler;
+            bool textureRecreated = false;
 
             if (texture == null || texture.Width != Width || texture.Height != Height)
             {
@@ -475,6 +473,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
                 initialiseLevel(texture, 0, Width, Height);
 
                 maximumUploadedLod = 0;
+                textureRecreated = true;
             }
 
             int lastMaximumUploadedLod = maximumUploadedLod;
@@ -496,14 +495,21 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             }
 
             if (sampler == null || maximumUploadedLod > lastMaximumUploadedLod)
-            {
-                if (sampler != null)
-                    Renderer.ScheduleDisposal(static s => s.Dispose(), sampler);
-
                 sampler = createSampler();
-            }
 
-            resources = new VeldridTextureResources(Renderer, texture, sampler);
+            if (resources == null)
+            {
+                resources = new VeldridTextureResources(Renderer, texture, sampler, ownsSampler: false);
+            }
+            else if (textureRecreated)
+            {
+                resources.DisposeResourceSetOnly();
+                resources = new VeldridTextureResources(Renderer, texture, sampler, ownsSampler: false);
+            }
+            else if (!ReferenceEquals(resources.Sampler, sampler))
+            {
+                resources.Sampler = sampler;
+            }
         }
 
         private unsafe void initialiseLevel(Texture texture, int level, int width, int height)
@@ -527,6 +533,10 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
         // todo: should this be limited to MAX_MIPMAP_LEVELS or was that constant supposed to be for automatic mipmap generation only?
         // previous implementation was allocating mip levels all the way to 1x1 size when an ITextureUpload.Level > 0, therefore it's not limited there.
-        protected static int CalculateMipmapLevels(int width, int height) => 1 + (int)Math.Floor(Math.Log(Math.Max(width, height), 2));
+        protected static int CalculateMipmapLevels(int width, int height)
+        {
+            int maxDim = Math.Max(width, height);
+            return maxDim <= 1 ? 1 : 1 + BitOperations.Log2((uint)maxDim);
+        }
     }
 }

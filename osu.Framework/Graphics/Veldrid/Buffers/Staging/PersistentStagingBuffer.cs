@@ -10,7 +10,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers.Staging
     /// <summary>
     /// A staging buffer that uses a persistently-mapped device buffer as its storage medium.
     /// </summary>
-    internal class PersistentStagingBuffer<T> : IStagingBuffer<T>
+    internal sealed class PersistentStagingBuffer<T> : IStagingBuffer<T>
         where T : unmanaged
     {
         private readonly VeldridRenderer renderer;
@@ -37,17 +37,38 @@ namespace osu.Framework.Graphics.Veldrid.Buffers.Staging
 
         public Span<T> Data
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
                 unsafe
                 {
                     if (mappedPointer == null)
-                        mappedPointer = (T*)renderer.Device.Map(stagingBuffer, MapMode.ReadWrite).Data.ToPointer();
+                        map();
 
                     return new Span<T>(mappedPointer, (int)Count);
                 }
             }
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal unsafe ref T GetVertexRef(int index)
+        {
+            if ((uint)index >= Count)
+                throwIndexOutOfRange();
+
+            if (mappedPointer == null)
+                map();
+
+            return ref mappedPointer[index];
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private unsafe void map()
+            => mappedPointer = (T*)renderer.Device.Map(stagingBuffer, MapMode.ReadWrite).Data.ToPointer();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void throwIndexOutOfRange()
+            => throw new ArgumentOutOfRangeException("index");
 
         public void CopyTo(DeviceBuffer buffer, uint srcOffset, uint dstOffset, uint size)
         {

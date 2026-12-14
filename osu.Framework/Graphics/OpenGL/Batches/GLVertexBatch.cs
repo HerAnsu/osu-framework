@@ -25,6 +25,7 @@ namespace osu.Framework.Graphics.OpenGL.Batches
 
         private int currentBufferIndex;
         private int currentVertexIndex;
+        private GLVertexBuffer<T>? currentBuffer;
 
         private readonly GLRenderer renderer;
         private readonly int maxBuffers;
@@ -64,6 +65,7 @@ namespace osu.Framework.Graphics.OpenGL.Batches
             changeBeginIndex = -1;
             currentBufferIndex = 0;
             currentVertexIndex = 0;
+            currentBuffer = null;
         }
 
         protected abstract GLVertexBuffer<T> CreateVertexBuffer(GLRenderer renderer);
@@ -76,17 +78,15 @@ namespace osu.Framework.Graphics.OpenGL.Batches
         {
             renderer.SetActiveBatch(this);
 
-            if (currentBufferIndex < VertexBuffers.Count && currentVertexIndex >= currentVertexBuffer.Size)
+            if (currentVertexIndex >= Size)
             {
                 Draw();
                 FrameStatistics.Increment(StatisticsCounterType.VBufOverflow);
             }
 
-            // currentIndex will change after Draw() above, so this cannot be in an else-condition
-            while (currentBufferIndex >= VertexBuffers.Count)
-                VertexBuffers.Add(CreateVertexBuffer(renderer));
+            GLVertexBuffer<T> buffer = currentBuffer ?? resolveCurrentBuffer();
 
-            if (currentVertexBuffer.SetVertex(currentVertexIndex, v))
+            if (buffer.SetVertex(currentVertexIndex, in v))
             {
                 if (changeBeginIndex == -1)
                     changeBeginIndex = currentVertexIndex;
@@ -95,6 +95,14 @@ namespace osu.Framework.Graphics.OpenGL.Batches
             }
 
             ++currentVertexIndex;
+        }
+
+        private GLVertexBuffer<T> resolveCurrentBuffer()
+        {
+            while (currentBufferIndex >= VertexBuffers.Count)
+                VertexBuffers.Add(CreateVertexBuffer(renderer));
+
+            return currentBuffer = VertexBuffers[currentBufferIndex];
         }
 
         /// <summary>
@@ -111,7 +119,7 @@ namespace osu.Framework.Graphics.OpenGL.Batches
             if (countToDraw == 0)
                 return 0;
 
-            GLVertexBuffer<T> vertexBuffer = currentVertexBuffer;
+            GLVertexBuffer<T> vertexBuffer = currentBuffer ?? resolveCurrentBuffer();
             if (changeBeginIndex >= 0)
                 vertexBuffer.UpdateRange(changeBeginIndex, changeEndIndex);
 
@@ -120,6 +128,7 @@ namespace osu.Framework.Graphics.OpenGL.Batches
             // When using multiple buffers we advance to the next one with every draw to prevent contention on the same buffer with future vertex updates.
             //TODO: let us know if we exceed and roll over to zero here.
             currentBufferIndex = (currentBufferIndex + 1) % maxBuffers;
+            currentBuffer = null;
             changeBeginIndex = -1;
 
             return countToDraw;

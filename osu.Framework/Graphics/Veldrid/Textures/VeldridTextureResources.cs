@@ -14,6 +14,7 @@ namespace osu.Framework.Graphics.Veldrid.Textures
         public readonly Texture Texture;
 
         private readonly IVeldridRenderer renderer;
+        private readonly bool ownsSampler;
 
         private Sampler? sampler;
 
@@ -22,7 +23,10 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             get => sampler;
             set
             {
-                if (sampler != null)
+                if (ReferenceEquals(sampler, value))
+                    return;
+
+                if (ownsSampler && sampler != null)
                     renderer.ScheduleDisposal(static sampler => sampler.Dispose(), sampler);
 
                 sampler = value;
@@ -36,11 +40,21 @@ namespace osu.Framework.Graphics.Veldrid.Textures
 
         public ResourceSet? Set { get; private set; }
 
-        public VeldridTextureResources(IVeldridRenderer renderer, Texture texture, Sampler? sampler)
+        public VeldridTextureResources(IVeldridRenderer renderer, Texture texture, Sampler? sampler, bool ownsSampler = true)
         {
             this.renderer = renderer;
+            this.ownsSampler = ownsSampler;
             Texture = texture;
             Sampler = sampler;
+        }
+
+        internal void DisposeResourceSetOnly()
+        {
+            if (Set != null)
+            {
+                renderer.ScheduleDisposal(static set => set.Dispose(), Set);
+                Set = null;
+            }
         }
 
         #region Disposal
@@ -67,7 +81,8 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             renderer.ScheduleDisposal(static t =>
             {
                 t.Texture.Dispose();
-                t.Sampler?.Dispose();
+                if (t.ownsSampler)
+                    t.Sampler?.Dispose();
                 t.Set?.Dispose();
             }, this);
         }

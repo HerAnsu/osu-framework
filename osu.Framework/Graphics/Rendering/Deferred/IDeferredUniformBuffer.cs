@@ -20,5 +20,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// </summary>
         /// <param name="chunk">The uniform buffer, represented as a chunk of the full buffer.</param>
         void Activate(UniformBufferChunk chunk);
+
+        /// <summary>
+        /// Ensures that the current data of this uniform buffer has been queued for upload in the current frame.
+        /// </summary>
+        void EnsureDataUploaded();
     }
 }

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Veldrid.Pipelines;
 using Veldrid;
@@ -88,17 +89,8 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 
         #endregion
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int TranslateToIndex(int vertexIndex)
-        {
-            switch (Layout)
-            {
-                default:
-                case VeldridIndexLayout.Linear:
-                    return vertexIndex;
-
-                case VeldridIndexLayout.Quad:
-                    return 3 * vertexIndex / 2;
-            }
-        }
+            => Layout == VeldridIndexLayout.Quad ? (3 * vertexIndex) / 2 : vertexIndex;
     }
 }

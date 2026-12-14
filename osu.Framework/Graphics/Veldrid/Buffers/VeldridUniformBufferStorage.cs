@@ -11,6 +11,8 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
     internal class VeldridUniformBufferStorage<TData> : IDisposable
         where TData : unmanaged, IEquatable<TData>
     {
+        private static readonly uint buffer_size = (uint)Marshal.SizeOf<TData>();
+
         private readonly VeldridRenderer renderer;
         private readonly DeviceBuffer buffer;
         private readonly NativeMemoryTracker.NativeMemoryLease memoryLease;
@@ -22,19 +24,22 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         {
             this.renderer = renderer;
 
-            buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)Marshal.SizeOf(default(TData)), BufferUsage.UniformBuffer));
+            buffer = renderer.Factory.CreateBuffer(new BufferDescription(buffer_size, BufferUsage.UniformBuffer));
             memoryLease = NativeMemoryTracker.AddMemory(this, buffer.SizeInBytes);
         }
+
+        public ref readonly TData DataRef => ref data;
 
         public TData Data
         {
             get => data;
-            set
-            {
-                data = value;
+            set => SetData(in value);
+        }
 
-                renderer.BufferUpdateCommands.UpdateBuffer(buffer, 0, ref data);
-            }
+        public void SetData(in TData value)
+        {
+            data = value;
+            renderer.BufferUpdateCommands.UpdateBuffer(buffer, 0, ref data);
         }
 
         public ResourceSet GetResourceSet(ResourceLayout layout) => set ??= renderer.Factory.CreateResourceSet(new ResourceSetDescription(layout, buffer));

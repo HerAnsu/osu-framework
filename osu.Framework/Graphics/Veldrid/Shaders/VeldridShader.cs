@@ -35,10 +35,16 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
         private ShaderDescription vertexShaderDescription;
         private ShaderDescription fragmentShaderDescription;
 
+        private const string global_uniforms_name = "g_GlobalUniforms";
+
         public int LayoutCount => uniformLayouts.Count + textureLayouts.Count;
+
+        public ResourceLayout[]? ResourceLayouts { get; private set; }
 
         private readonly Dictionary<string, VeldridUniformLayout> uniformLayouts = new Dictionary<string, VeldridUniformLayout>();
         private readonly List<VeldridUniformLayout> textureLayouts = new List<VeldridUniformLayout>();
+        private (string Name, VeldridUniformLayout Layout)[] uniformLayoutList = Array.Empty<(string, VeldridUniformLayout)>();
+        private VeldridUniformLayout? globalUniformsLayout;
 
         public VeldridShader(IVeldridRenderer renderer, string name, VeldridShaderPart[] parts, ShaderCompilationStore compilationStore)
         {
@@ -93,9 +99,23 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
             renderer.BindUniformBuffer(blockName, buffer);
         }
 
-        public VeldridUniformLayout? GetTextureLayout(int textureUnit) => textureUnit >= textureLayouts.Count ? null : textureLayouts[textureUnit];
+        public VeldridUniformLayout? GetTextureLayout(int textureUnit) => (uint)textureUnit >= (uint)textureLayouts.Count ? null : textureLayouts[textureUnit];
 
-        public VeldridUniformLayout? GetUniformBufferLayout(string name) => uniformLayouts.GetValueOrDefault(name);
+        public VeldridUniformLayout? GetUniformBufferLayout(string name)
+        {
+            if (ReferenceEquals(name, global_uniforms_name))
+                return globalUniformsLayout;
+
+            var list = uniformLayoutList;
+
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (ReferenceEquals(list[i].Name, name) || list[i].Name == name)
+                    return list[i].Layout;
+            }
+
+            return null;
+        }
 
         private void compile()
         {
@@ -192,6 +212,37 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
                     }
                 }
 
+                // Build flat lookup arrays and pre-populated ResourceLayout[] once at compile time to eliminate per-draw-call hashing and layout rebuilding.
+                int totalLayouts = uniformLayouts.Count + textureLayouts.Count;
+                var allLayouts = new ResourceLayout[totalLayouts];
+
+                for (int i = 0; i < textureLayouts.Count; i++)
+                {
+                    var tl = textureLayouts[i];
+                    if ((uint)tl.Set < (uint)allLayouts.Length)
+                        allLayouts[tl.Set] = tl.Layout;
+                }
+
+                if (uniformLayouts.Count > 0)
+                {
+                    uniformLayoutList = new (string Name, VeldridUniformLayout Layout)[uniformLayouts.Count];
+                    int idx = 0;
+
+                    foreach (var (uName, ul) in uniformLayouts)
+                    {
+                        string internedName = uName == global_uniforms_name ? global_uniforms_name : uName;
+                        uniformLayoutList[idx++] = (internedName, ul);
+
+                        if (ReferenceEquals(internedName, global_uniforms_name))
+                            globalUniformsLayout = ul;
+
+                        if ((uint)ul.Set < (uint)allLayouts.Length)
+                            allLayouts[ul.Set] = ul.Layout;
+                    }
+                }
+
+                ResourceLayouts = allLayouts;
+
                 Logger.Log(cached
                     ? $"🖍️ Shader {name} loaded from cache!"
                     : $"🖍️ Shader {name} compiled!");
@@ -248,6 +299,9 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
 
                 s.uniformLayouts.Clear();
                 s.textureLayouts.Clear();
+                s.uniformLayoutList = Array.Empty<(string, VeldridUniformLayout)>();
+                s.globalUniformsLayout = null;
+                s.ResourceLayouts = null;
                 s.Shaders = null;
             }, this);
         }

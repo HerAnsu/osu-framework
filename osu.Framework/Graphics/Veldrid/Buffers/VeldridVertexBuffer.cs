@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using osu.Framework.Development;
 using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Rendering.Vertices;
@@ -22,6 +23,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 
         private NativeMemoryTracker.NativeMemoryLease? memoryLease;
         private IStagingBuffer<T>? stagingBuffer;
+        private PersistentStagingBuffer<T>? persistentStagingBuffer;
 
         private DeviceBuffer? buffer;
 
@@ -47,16 +49,20 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         /// <param name="vertexIndex">The index of the vertex.</param>
         /// <param name="vertex">The vertex.</param>
         /// <returns>Whether the vertex changed.</returns>
-        public bool SetVertex(int vertexIndex, T vertex)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool SetVertex(int vertexIndex, in T vertex)
         {
             if (stagingBuffer == null || LastUseFrameIndex != renderer.FrameIndex)
                 ensureActiveForFrame();
 
-            ref var currentVertex = ref stagingBuffer!.Data[vertexIndex];
+            ref T currentVertex = ref persistentStagingBuffer != null
+                ? ref persistentStagingBuffer.GetVertexRef(vertexIndex)
+                : ref stagingBuffer!.Data[vertexIndex];
             bool isNewVertex = vertexIndex > lastWrittenVertexIndex || !currentVertex.Equals(vertex);
 
             currentVertex = vertex;
-            lastWrittenVertexIndex = Math.Max(lastWrittenVertexIndex, vertexIndex);
+            if (vertexIndex > lastWrittenVertexIndex)
+                lastWrittenVertexIndex = vertexIndex;
 
             return isNewVertex;
         }
@@ -93,6 +99,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             if (!InUse)
             {
                 stagingBuffer = renderer.CreateStagingBuffer<T>((uint)Size);
+                persistentStagingBuffer = stagingBuffer as PersistentStagingBuffer<T>;
                 renderer.RegisterVertexBufferUse(this);
             }
 
@@ -143,6 +150,8 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             buffer = null;
             memoryLease = null;
             stagingBuffer = null;
+            persistentStagingBuffer = null;
+            lastWrittenVertexIndex = -1;
 
             LastUseFrameIndex = 0;
         }

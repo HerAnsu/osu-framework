@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Rendering.Vertices;
 using osu.Framework.Graphics.Veldrid.Vertices;
@@ -35,7 +36,8 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             Size = amountVertices;
         }
 
-        public unsafe bool SetVertex(int vertexIndex, T vertex)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public unsafe bool SetVertex(int vertexIndex, in T vertex)
         {
             if (sharedBuffer == null)
                 initialiseBuffer();

@@ -79,7 +79,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             hasPendingData = false;
 
             // If the contents of the UBO changed this frame...
-            if (Data.Equals(currentStorage.Data))
+            if (data.Equals(currentStorage.DataRef))
                 return;
 
             // Advance to a new target to hold the new data.
@@ -90,12 +90,12 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             {
                 // If we advanced to an existing target (from a previous frame), and since the target is always advanced before data is set,
                 // the new target may already contain the same data from the previous frame.
-                if (Data.Equals(currentStorage.Data))
+                if (data.Equals(currentStorage.DataRef))
                     return;
             }
 
             // Upload the data.
-            currentStorage.Data = Data;
+            currentStorage.SetData(in data);
 
             FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
         }
