@@ -268,7 +268,7 @@ namespace osu.Framework.Input.Handlers.Tablet
         private void handleTabletReport(ITabletReport tabletReport)
         {
             bool[] penButtons = tabletReport.PenButtons;
-            if (!shouldEnqueueButtonReport(penButtons, ref lastPenButtonsMask, ref hasLastPenButtons))
+            if (!ShouldEnqueueButtonReport(penButtons, ref lastPenButtonsMask, ref hasLastPenButtons))
                 return;
 
             var buttons = new ButtonInputEntry<TabletPenButton>[penButtons.Length];
@@ -281,7 +281,7 @@ namespace osu.Framework.Input.Handlers.Tablet
         private void handleAuxiliaryReport(IAuxReport auxiliaryReport)
         {
             bool[] auxButtons = auxiliaryReport.AuxButtons;
-            if (!shouldEnqueueButtonReport(auxButtons, ref lastAuxButtonsMask, ref hasLastAuxButtons))
+            if (!ShouldEnqueueButtonReport(auxButtons, ref lastAuxButtonsMask, ref hasLastAuxButtons))
                 return;
 
             var buttons = new ButtonInputEntry<TabletAuxiliaryButton>[auxButtons.Length];
@@ -291,7 +291,7 @@ namespace osu.Framework.Input.Handlers.Tablet
             enqueueInput(new TabletAuxiliaryButtonInput(buttons), isUrgent: true);
         }
 
-        private static bool shouldEnqueueButtonReport(bool[] buttons, ref ulong lastMask, ref bool hasLast)
+        internal static bool ShouldEnqueueButtonReport(bool[] buttons, ref ulong lastMask, ref bool hasLast)
         {
             if (buttons.Length == 0)
                 return false;

@@ -106,6 +106,101 @@ namespace osu.Framework.Tests.Input
             AddStep("release Down", () => InputManager.ReleaseKey(Key.Down));
         }
 
+        [Test]
+        public void TestPassThroughSyncsMultipleKeysAndMouseButtons()
+        {
+            PassThroughInputManager passThrough = null;
+            InputReceptor receptor = null;
+
+            AddStep("setup", () =>
+            {
+                Child = passThrough = new PassThroughInputManager
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new TestKeyBindingContainer
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Child = receptor = new InputReceptor(true) { Size = new Vector2(100) }
+                    }
+                };
+            });
+
+            AddStep("press multiple keys and mouse buttons", () =>
+            {
+                InputManager.MoveMouseTo(receptor);
+                InputManager.PressKey(Key.Up);
+                InputManager.PressKey(Key.Down);
+                InputManager.PressButton(MouseButton.Left);
+                InputManager.PressButton(MouseButton.Right);
+            });
+
+            AddStep("release all on parent while pass-through ignores parent", () =>
+            {
+                passThrough.UseParentInput = false;
+                InputManager.ReleaseKey(Key.Up);
+                InputManager.ReleaseKey(Key.Down);
+                InputManager.ReleaseButton(MouseButton.Left);
+                InputManager.ReleaseButton(MouseButton.Right);
+                passThrough.UseParentInput = true;
+            });
+
+            AddAssert("all keys and mouse buttons synced as released", () =>
+                !passThrough.CurrentState.Keyboard.Keys.IsPressed(Key.Up)
+                && !passThrough.CurrentState.Keyboard.Keys.IsPressed(Key.Down)
+                && !passThrough.CurrentState.Mouse.IsPressed(MouseButton.Left)
+                && !passThrough.CurrentState.Mouse.IsPressed(MouseButton.Right));
+        }
+
+        [Test]
+        public void TestNonSimultaneousAndModifierInitiatingKeyConsumption()
+        {
+            var pressed = new List<ChordAction>();
+            var released = new List<ChordAction>();
+
+            AddStep("setup", () =>
+            {
+                Child = new ChordKeyBindingContainer(pressed, released)
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new ChordReceptor(pressed, released) { Size = new Vector2(100) }
+                };
+            });
+
+            AddStep("press Ctrl+A", () =>
+            {
+                InputManager.PressKey(Key.ControlLeft);
+                InputManager.PressKey(Key.A);
+            });
+
+            AddAssert("CtrlA fired", () => pressed, () => Is.EqualTo(new[] { ChordAction.CtrlA }));
+
+            AddStep("release Ctrl while A still held", () => InputManager.ReleaseKey(Key.ControlLeft));
+
+            AddAssert("CtrlA released without re-triggering single A", () => released, () => Is.EqualTo(new[] { ChordAction.CtrlA }));
+            AddAssert("single A did not fire yet", () => pressed, () => Is.EqualTo(new[] { ChordAction.CtrlA }));
+
+            AddStep("release A and press A again", () =>
+            {
+                InputManager.ReleaseKey(Key.A);
+                InputManager.PressKey(Key.A);
+            });
+
+            AddAssert("single A triggers after full release", () => pressed, () => Is.EqualTo(new[] { ChordAction.CtrlA, ChordAction.SingleA }));
+
+            AddStep("press B in non-simultaneous mode", () => InputManager.PressKey(Key.B));
+
+            AddAssert("SingleB fired", () => pressed, () => Is.EqualTo(new[] { ChordAction.CtrlA, ChordAction.SingleA, ChordAction.SingleB }));
+            AddAssert("SingleA released when SingleB fires", () => released, () => Is.EqualTo(new[] { ChordAction.CtrlA, ChordAction.SingleA }));
+
+            AddStep("release A and B", () =>
+            {
+                InputManager.ReleaseKey(Key.A);
+                InputManager.ReleaseKey(Key.B);
+            });
+
+            AddAssert("SingleB released cleanly", () => released, () => Is.EqualTo(new[] { ChordAction.CtrlA, ChordAction.SingleA, ChordAction.SingleB }));
+        }
+
         private partial class InputReceptor : Box, IKeyBindingHandler<TestKeyBinding>
         {
             public bool PressedReceived { get; private set; }
@@ -174,6 +269,50 @@ namespace osu.Framework.Tests.Input
         {
             Binding1,
             Binding2
+        }
+
+        private enum ChordAction
+        {
+            SingleA,
+            SingleB,
+            CtrlA,
+        }
+
+        private partial class ChordKeyBindingContainer : KeyBindingContainer<ChordAction>, IHandleGlobalKeyboardInput
+        {
+            protected override bool HandleRepeats => false;
+
+            public ChordKeyBindingContainer(List<ChordAction> pressed, List<ChordAction> released)
+                : base(SimultaneousBindingMode.None, KeyCombinationMatchingMode.Modifiers)
+            {
+            }
+
+            public override IEnumerable<IKeyBinding> DefaultKeyBindings => new[]
+            {
+                new KeyBinding(InputKey.A, ChordAction.SingleA),
+                new KeyBinding(InputKey.B, ChordAction.SingleB),
+                new KeyBinding(new KeyCombination(InputKey.Control, InputKey.A), ChordAction.CtrlA),
+            };
+        }
+
+        private partial class ChordReceptor : Box, IKeyBindingHandler<ChordAction>
+        {
+            private readonly List<ChordAction> pressed;
+            private readonly List<ChordAction> released;
+
+            public ChordReceptor(List<ChordAction> pressed, List<ChordAction> released)
+            {
+                this.pressed = pressed;
+                this.released = released;
+            }
+
+            public bool OnPressed(KeyBindingPressEvent<ChordAction> e)
+            {
+                pressed.Add(e.Action);
+                return true;
+            }
+
+            public void OnReleased(KeyBindingReleaseEvent<ChordAction> e) => released.Add(e.Action);
         }
     }
 }

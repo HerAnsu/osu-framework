@@ -8,6 +8,7 @@ using NUnit.Framework;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Input;
 using osu.Framework.Input.Events;
 using osu.Framework.Testing;
 using osuTK;
@@ -240,6 +241,126 @@ namespace osu.Framework.Tests.Input
             AddAssert("drag start, moves, and end received", () => receptor.DragStartReceived && receptor.DragCount == 2 && receptor.DragEndReceived);
         }
 
+        [Test]
+        public void TestDoubleClickAndRepeatedPressReleaseCycles()
+        {
+            InputReceptor left = null;
+            InputReceptor right = null;
+
+            AddStep("create two receptors", () =>
+            {
+                Children = new Drawable[]
+                {
+                    left = new InputReceptor { Size = new Vector2(80) },
+                    right = new InputReceptor { Position = new Vector2(120, 0), Size = new Vector2(80) },
+                };
+            });
+
+            AddStep("double click left receptor", () =>
+            {
+                left.Click = () => true;
+                InputManager.MoveMouseTo(left);
+                InputManager.Click(MouseButton.Left);
+                InputManager.Click(MouseButton.Left);
+            });
+
+            AddAssert("left received double click and right unaffected", () => left.DoubleClickReceived && !right.ClickReceived);
+
+            AddStep("press and release on right receptor", () =>
+            {
+                left.Click = null;
+                left.ClickReceived = false;
+                right.Click = () => true;
+                InputManager.MoveMouseTo(right);
+                InputManager.PressButton(MouseButton.Left);
+                InputManager.ReleaseButton(MouseButton.Left);
+            });
+
+            AddAssert("buffer reuse did not leak left target into right click", () => right.ClickReceived && !left.ClickReceived);
+        }
+
+        [Test]
+        public void TestCompositeDrawableRoundedContainsExponentAndCore()
+        {
+            Container rounded = null;
+            Container squircle = null;
+
+            AddStep("create rounded containers", () =>
+            {
+                Children = new Drawable[]
+                {
+                    rounded = new Container
+                    {
+                        Size = new Vector2(100),
+                        CornerRadius = 20,
+                        CornerExponent = 2f,
+                    },
+                    squircle = new Container
+                    {
+                        Position = new Vector2(120, 0),
+                        Size = new Vector2(100),
+                        CornerRadius = 20,
+                        CornerExponent = 4f,
+                    },
+                };
+            });
+
+            AddAssert("rounded (exponent 2) core and edge hit while diagonal corner misses", () =>
+                rounded.Contains(rounded.ToScreenSpace(new Vector2(50, 50)))
+                && rounded.Contains(rounded.ToScreenSpace(new Vector2(50, 0)))
+                && !rounded.Contains(rounded.ToScreenSpace(new Vector2(2, 2))));
+
+            AddAssert("squircle (exponent 4) hits corner point inside exponent curve and misses outer edge", () =>
+            {
+                // effectiveCornerRadius for (CornerRadius=20, CornerExponent=4) is 20 * 0.8 * 4 / 2 + 0.2 * 20 = 36.
+                // Distance to shrunk corner (36,36): at (8,8) dx=dy=28 => 28^4 + 28^4 = 1,229,312 <= 36^4 = 1,679,616 (inside);
+                // at (1,1) dx=dy=35 => 35^4 + 35^4 = 3,001,250 > 1,679,616 (outside).
+                return squircle.Contains(squircle.ToScreenSpace(new Vector2(8, 8)))
+                       && !squircle.Contains(squircle.ToScreenSpace(new Vector2(1, 1)));
+            });
+        }
+
+        [Test]
+        public void TestDraggableMouseButtonManagersSubset()
+        {
+            DraggableRightInputManager customManager = null;
+            InputReceptor receptor = null;
+
+            AddStep("setup custom input manager with draggable right button", () =>
+            {
+                Child = customManager = new DraggableRightInputManager
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = receptor = new InputReceptor { Size = new Vector2(150) }
+                };
+            });
+
+            AddStep("drag with right mouse button", () =>
+            {
+                Vector2 start = receptor.ToScreenSpace(receptor.LayoutRectangle.Centre);
+                InputManager.MoveMouseTo(start);
+                InputManager.PressButton(MouseButton.Right);
+                InputManager.MoveMouseTo(start + new Vector2(25));
+                InputManager.ReleaseButton(MouseButton.Right);
+            });
+
+            AddAssert("right drag delivered cleanly", () => receptor.DragStartReceived && receptor.DragCount == 1 && receptor.DragEndReceived);
+
+            AddStep("middle button drag is ignored because EnableDrag is false", () =>
+            {
+                receptor.DragStartReceived = false;
+                receptor.DragCount = 0;
+                receptor.DragEndReceived = false;
+
+                Vector2 start = receptor.ToScreenSpace(receptor.LayoutRectangle.Centre);
+                InputManager.PressButton(MouseButton.Middle);
+                InputManager.MoveMouseTo(start + new Vector2(25));
+                InputManager.ReleaseButton(MouseButton.Middle);
+            });
+
+            AddAssert("middle drag not delivered", () => !receptor.DragStartReceived && receptor.DragCount == 0 && !receptor.DragEndReceived);
+        }
+
         private partial class InputReceptor : Box
         {
             public bool ClickReceived { get; set; }
@@ -299,6 +420,26 @@ namespace osu.Framework.Tests.Input
             {
                 DragEndReceived = true;
                 base.OnDragEnd(e);
+            }
+        }
+
+        private partial class DraggableRightInputManager : PassThroughInputManager
+        {
+            protected override MouseButtonEventManager CreateButtonEventManagerFor(MouseButton button) =>
+                button == MouseButton.Right
+                    ? new RightDraggableManager(button)
+                    : base.CreateButtonEventManagerFor(button);
+
+            private class RightDraggableManager : MouseButtonEventManager
+            {
+                public RightDraggableManager(MouseButton button)
+                    : base(button)
+                {
+                }
+
+                public override bool EnableDrag => true;
+                public override bool EnableClick => false;
+                public override bool ChangeFocusOnClick => false;
             }
         }
     }

@@ -49,7 +49,35 @@ namespace osu.Framework.Tests.Input
 
         [TestCaseSource(nameof(key_combination_display_test_cases))]
         public void TestLeftRightModifierHandling(KeyCombination candidate, KeyCombination pressed, KeyCombinationMatchingMode matchingMode, bool shouldContain)
-            => Assert.AreEqual(shouldContain, KeyCombination.ContainsAll(candidate.Keys, pressed.Keys, matchingMode));
+        {
+            Assert.AreEqual(shouldContain, KeyCombination.ContainsAll(candidate.Keys, pressed.Keys, matchingMode));
+            Assert.AreEqual(shouldContain, KeyCombination.ContainsAll(candidate.Keys, pressed.Keys.AsSpan(), matchingMode));
+            Assert.AreEqual(shouldContain, candidate.IsPressed(pressed.Keys.AsSpan(), new InputState(), matchingMode));
+        }
+
+        [Test]
+        public void TestSpanIsPressedBoundaries()
+        {
+            var state = new InputState();
+            var bound = new KeyCombination(InputKey.Control, InputKey.A);
+            var none = new KeyCombination(Array.Empty<InputKey>());
+
+            Assert.That(bound.IsPressed(ReadOnlySpan<InputKey>.Empty, state, KeyCombinationMatchingMode.Any), Is.False);
+            Assert.That(bound.IsPressed(ReadOnlySpan<InputKey>.Empty, state, KeyCombinationMatchingMode.Exact), Is.False);
+            Assert.That(none.IsPressed(ReadOnlySpan<InputKey>.Empty, state, KeyCombinationMatchingMode.Any), Is.True);
+            Assert.That(none.IsPressed([InputKey.A], state, KeyCombinationMatchingMode.Any), Is.False);
+
+            // Physical modifier satisfies virtual modifier, with extra key behavior controlled by matching mode.
+            ReadOnlySpan<InputKey> ctrlShiftA = [InputKey.LControl, InputKey.LShift, InputKey.A];
+            Assert.That(bound.IsPressed(ctrlShiftA, state, KeyCombinationMatchingMode.Any), Is.True);
+            Assert.That(bound.IsPressed(ctrlShiftA, state, KeyCombinationMatchingMode.Modifiers), Is.False);
+            Assert.That(bound.IsPressed(ctrlShiftA, state, KeyCombinationMatchingMode.Exact), Is.False);
+
+            ReadOnlySpan<InputKey> ctrlAB = [InputKey.RControl, InputKey.A, InputKey.B];
+            Assert.That(bound.IsPressed(ctrlAB, state, KeyCombinationMatchingMode.Any), Is.True);
+            Assert.That(bound.IsPressed(ctrlAB, state, KeyCombinationMatchingMode.Modifiers), Is.True);
+            Assert.That(bound.IsPressed(ctrlAB, state, KeyCombinationMatchingMode.Exact), Is.False);
+        }
 
         [Test]
         public void TestCreationNoDuplicates()
