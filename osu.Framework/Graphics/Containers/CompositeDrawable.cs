@@ -721,6 +721,11 @@ namespace osu.Framework.Graphics.Containers
         /// <returns>Whether any child's alive state has changed.</returns>
         protected virtual bool CheckChildrenLife()
         {
+            int count = internalChildren.Count;
+
+            if (count == 0)
+                return false;
+
             bool anyAliveChanged = false;
 
             for (int i = 0; i < internalChildren.Count; i++)
@@ -943,7 +948,8 @@ namespace osu.Framework.Graphics.Containers
             if (schedulerAfterChildren != null)
             {
                 int amountScheduledTasks = schedulerAfterChildren.Update();
-                FrameStatistics.Add(StatisticsCounterType.ScheduleInvk, amountScheduledTasks);
+                if (amountScheduledTasks > 0)
+                    FrameStatistics.Add(StatisticsCounterType.ScheduleInvk, amountScheduledTasks);
             }
 
             UpdateAfterChildren();
@@ -1049,32 +1055,40 @@ namespace osu.Framework.Graphics.Containers
             if (invalidation == Invalidation.None)
                 return anyInvalidated;
 
-            IReadOnlyList<Drawable> targetChildren = aliveInternalChildren;
+            SortedList<Drawable> targetChildren = (invalidation & ~Invalidation.Layout) > 0
+                ? internalChildren
+                : aliveInternalChildren;
 
-            // Non-layout flags must be propagated to all children. As such, it is simplest + quickest to propagate all other relevant flags along with them.
-            if ((invalidation & ~Invalidation.Layout) > 0)
-                targetChildren = internalChildren;
+            int count = targetChildren.Count;
+            if (count == 0)
+                return anyInvalidated;
 
-            for (int i = 0; i < targetChildren.Count; ++i)
+            // Hoist parent-invariant invalidation mask calculations outside the child loop.
+            Invalidation baseChildInvalidation = invalidation;
+            if ((invalidation & Invalidation.RequiredParentSizeToFit) > 0)
+                baseChildInvalidation |= Invalidation.DrawInfo;
+
+            // Other geometry things like rotation, shearing, etc don't affect child properties.
+            baseChildInvalidation &= ~Invalidation.MiscGeometry;
+
+            bool hasDrawSize = (invalidation & Invalidation.DrawSize) > 0;
+
+            for (int i = 0; i < count; ++i)
             {
                 Drawable c = targetChildren[i];
 
-                Invalidation childInvalidation = invalidation;
-                if ((invalidation & Invalidation.RequiredParentSizeToFit) > 0)
-                    childInvalidation |= Invalidation.DrawInfo;
-
-                // Other geometry things like rotation, shearing, etc don't affect child properties.
-                childInvalidation &= ~Invalidation.MiscGeometry;
+                Invalidation childInvalidation = baseChildInvalidation;
 
                 // Relative positioning can however affect child geometry.
-                if (c.RelativePositionAxes != Axes.None && (invalidation & Invalidation.DrawSize) > 0)
+                if (hasDrawSize && c.RelativePositionAxes != Axes.None)
                     childInvalidation |= Invalidation.MiscGeometry;
 
                 // No draw size changes if relative size axes does not propagate it downward.
                 if (c.RelativeSizeAxes == Axes.None)
                     childInvalidation &= ~Invalidation.DrawSize;
 
-                anyInvalidated |= c.Invalidate(childInvalidation, InvalidationSource.Parent);
+                if (childInvalidation != Invalidation.None)
+                    anyInvalidated |= c.Invalidate(childInvalidation, InvalidationSource.Parent);
             }
 
             return anyInvalidated;
@@ -1917,8 +1931,9 @@ namespace osu.Framework.Graphics.Containers
                 Vector2 maxBoundSize = Vector2.Zero;
 
                 // Find the maximum width/height of children
-                foreach (Drawable c in aliveInternalChildren)
+                for (int i = 0; i < aliveInternalChildren.Count; i++)
                 {
+                    Drawable c = aliveInternalChildren[i];
                     if (!c.IsPresent)
                         continue;
 
@@ -1964,15 +1979,15 @@ namespace osu.Framework.Graphics.Containers
 
         private void updateChildrenSizeDependencies()
         {
+            if (childrenSizeDependencies.IsValid)
+                return;
+
             isComputingChildrenSizeDependencies = true;
 
             try
             {
-                if (!childrenSizeDependencies.IsValid)
-                {
-                    updateAutoSize();
-                    childrenSizeDependencies.Validate();
-                }
+                updateAutoSize();
+                childrenSizeDependencies.Validate();
             }
             finally
             {
@@ -1982,7 +1997,7 @@ namespace osu.Framework.Graphics.Containers
 
         private void autoSizeResizeTo(Vector2 newSize, double duration = 0, Easing easing = Easing.None)
         {
-            var currentTransform = TransformsForTargetMember(nameof(baseSize)).FirstOrDefault() as AutoSizeTransform;
+            var currentTransform = FirstTransformForTargetMember<AutoSizeTransform>(nameof(baseSize));
 
             if ((currentTransform?.EndValue ?? Size) != newSize)
             {

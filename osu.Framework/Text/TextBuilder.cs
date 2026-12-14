@@ -113,9 +113,14 @@ namespace osu.Framework.Text
         /// <param name="text">The text to append.</param>
         public void AddText(string text)
         {
-            foreach (char c in text)
+            if (text.Length == 0)
+                return;
+
+            Characters.EnsureCapacity(Characters.Count + text.Length);
+
+            for (int i = 0; i < text.Length; i++)
             {
-                if (!AddCharacter(c))
+                if (!AddCharacter(text[i]))
                     break;
             }
         }

@@ -74,6 +74,14 @@ namespace osu.Framework.Lists
         {
             ArgumentNullException.ThrowIfNull(value);
 
+            int count = list.Count;
+
+            if (count == 0 || Comparer.Compare(list[count - 1], value) <= 0)
+            {
+                list.Add(value);
+                return count;
+            }
+
             int index = list.BinarySearch(value, Comparer);
             if (index < 0)
                 index = ~index;

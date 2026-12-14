@@ -226,8 +226,10 @@ namespace osu.Framework.Graphics.Rendering
             CurrentBlendingParameters = new BlendingParameters();
             currentMaskingInfo = default;
 
-            foreach (var b in batchResetList)
-                b.ResetCounters();
+            defaultQuadBatch.ResetCounters();
+
+            for (int i = 0; i < batchResetList.Count; i++)
+                batchResetList[i].ResetCounters();
             batchResetList.Clear();
 
             Shader?.Unbind();
@@ -789,7 +791,8 @@ namespace osu.Framework.Graphics.Rendering
             if (currentActiveBatch == batch)
                 return;
 
-            batchResetList.Add(batch);
+            if (batch != defaultQuadBatch)
+                batchResetList.Add(batch);
 
             FlushCurrentBatch(FlushBatchSource.SetActiveBatch);
 
@@ -808,16 +811,28 @@ namespace osu.Framework.Graphics.Rendering
 
         private void freeUnusedVertexBuffers()
         {
-            foreach (var buf in vertexBuffersInUse)
+            int count = vertexBuffersInUse.Count;
+            if (count == 0)
+                return;
+
+            int writeIndex = 0;
+
+            for (int i = 0; i < count; i++)
             {
+                var buf = vertexBuffersInUse[i];
+
                 if (buf.InUse && FrameIndex - buf.LastUseFrameIndex > RESOURCE_FREE_NO_USAGE_LENGTH)
                 {
-                    // Calling Free will mark InUse as false internally, which allows the cleanup below to work.
+                    // Calling Free will mark InUse as false internally, which allows the compaction below to drop it.
                     buf.Free();
                 }
+
+                if (buf.InUse)
+                    vertexBuffersInUse[writeIndex++] = buf;
             }
 
-            vertexBuffersInUse.RemoveAll(b => !b.InUse);
+            if (writeIndex < count)
+                vertexBuffersInUse.RemoveRange(writeIndex, count - writeIndex);
         }
 
         #endregion

@@ -27,6 +27,7 @@ namespace osu.Framework.Graphics.Sprites
 
         protected Quad ConservativeScreenSpaceDrawQuad;
 
+        private Vector2 inflationPercentage;
         private bool hasOpaqueInterior;
 
         public SpriteDrawNode(Sprite source)
@@ -43,7 +44,11 @@ namespace osu.Framework.Graphics.Sprites
             DrawRectangle = Source.DrawRectangle;
             InflationAmount = Source.InflationAmount;
 
-            TextureCoords = Source.DrawRectangle.RelativeIn(Source.DrawTextureRectangle);
+            inflationPercentage = DrawRectangle.Width != 0 && DrawRectangle.Height != 0
+                ? new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height)
+                : Vector2.Zero;
+
+            TextureCoords = DrawRectangle.RelativeIn(Source.DrawTextureRectangle);
             if (Texture != null)
                 TextureCoords *= new Vector2(Texture.DisplayWidth, Texture.DisplayHeight);
 
@@ -61,7 +66,7 @@ namespace osu.Framework.Graphics.Sprites
                 return;
 
             renderer.DrawQuad(Texture, ScreenSpaceDrawQuad, DrawColourInfo.Colour, null, null,
-                new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height),
+                inflationPercentage,
                 null, TextureCoords);
         }
 

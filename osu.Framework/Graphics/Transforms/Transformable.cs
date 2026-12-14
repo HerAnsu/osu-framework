@@ -52,6 +52,24 @@ namespace osu.Framework.Graphics.Transforms
         public IEnumerable<Transform> TransformsForTargetMember(string targetMember) =>
             getTrackerFor(targetMember)?.Transforms ?? Enumerable.Empty<Transform>();
 
+        internal TTransform FirstTransformForTargetMember<TTransform>(string targetMember)
+            where TTransform : Transform
+        {
+            var tracker = getTrackerFor(targetMember);
+            if (tracker == null)
+                return null;
+
+            var list = tracker.Transforms;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] is TTransform match)
+                    return match;
+            }
+
+            return null;
+        }
+
         /// <summary>
         /// The end time in milliseconds of the latest transform enqueued for this <see cref="Transformable"/>.
         /// Will return the current time value if no transforms are present.
@@ -65,8 +83,9 @@ namespace osu.Framework.Graphics.Transforms
 
                 if (targetGroupingTrackers != null)
                 {
-                    foreach (var tracker in targetGroupingTrackers)
+                    for (int j = 0; j < targetGroupingTrackers.Count; j++)
                     {
+                        var tracker = targetGroupingTrackers[j];
                         for (int i = 0; i < tracker.Transforms.Count; i++)
                         {
                             var t = tracker.Transforms[i];
@@ -106,9 +125,10 @@ namespace osu.Framework.Graphics.Transforms
         {
             if (targetGroupingTrackers != null)
             {
-                foreach (var t in targetGroupingTrackers)
+                for (int i = 0; i < targetGroupingTrackers.Count; i++)
                 {
-                    if (t.TargetMembers.Contains(targetMember))
+                    var t = targetGroupingTrackers[i];
+                    if (t.HasTargetMember(targetMember))
                         return t;
                 }
             }
@@ -120,8 +140,9 @@ namespace osu.Framework.Graphics.Transforms
         {
             if (targetGroupingTrackers != null)
             {
-                foreach (var t in targetGroupingTrackers)
+                for (int i = 0; i < targetGroupingTrackers.Count; i++)
                 {
+                    var t = targetGroupingTrackers[i];
                     if (t.TargetGrouping == targetGrouping)
                         return t;
                 }

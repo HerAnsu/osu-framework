@@ -2,17 +2,20 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osuTK;
 
 namespace osu.Framework.Extensions.MatrixExtensions
 {
     public static class MatrixExtensions
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void TranslateFromLeft(ref Matrix3 m, Vector2 v)
         {
             m.Row2 += m.Row0 * v.X + m.Row1 * v.Y;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void TranslateFromRight(ref Matrix3 m, Vector2 v)
         {
             //m.Column0 += m.Column2 * v.X;
@@ -26,21 +29,31 @@ namespace osu.Framework.Extensions.MatrixExtensions
             m.M32 += m.M33 * v.Y;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void RotateFromLeft(ref Matrix3 m, float radians)
         {
-            float cos = MathF.Cos(radians);
-            float sin = MathF.Sin(radians);
+            (float sin, float cos) = MathF.SinCos(radians);
+            RotateFromLeft(ref m, sin, cos);
+        }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void RotateFromLeft(ref Matrix3 m, float sin, float cos)
+        {
             Vector3 row0 = m.Row0 * cos + m.Row1 * sin;
             m.Row1 = m.Row1 * cos - m.Row0 * sin;
             m.Row0 = row0;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void RotateFromRight(ref Matrix3 m, float radians)
         {
-            float cos = MathF.Cos(radians);
-            float sin = MathF.Sin(radians);
+            (float sin, float cos) = MathF.SinCos(radians);
+            RotateFromRight(ref m, sin, cos);
+        }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void RotateFromRight(ref Matrix3 m, float sin, float cos)
+        {
             //Vector3 column0 = m.Column0 * cos + m.Column1 * sin;
             float m11 = m.M11 * cos - m.M12 * sin;
             float m21 = m.M21 * cos - m.M22 * sin;
@@ -57,12 +70,14 @@ namespace osu.Framework.Extensions.MatrixExtensions
             m.M31 = m31;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ScaleFromLeft(ref Matrix3 m, Vector2 v)
         {
             m.Row0 *= v.X;
             m.Row1 *= v.Y;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ScaleFromRight(ref Matrix3 m, Vector2 v)
         {
             //m.Column0 *= v.X;

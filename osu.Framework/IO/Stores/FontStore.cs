@@ -146,8 +146,9 @@ namespace osu.Framework.IO.Stores
             if (namespacedGlyphCache.TryGetValue(key, out var existing))
                 return existing;
 
-            foreach (var store in glyphStores)
+            for (int i = 0; i < glyphStores.Count; i++)
             {
+                var store = glyphStores[i];
                 if (store.FontName.EndsWith(fontName ?? string.Empty, StringComparison.Ordinal) && store.HasGlyph(character))
                 {
                     string textureName = $"{store.FontName}/{character}";
@@ -155,9 +156,9 @@ namespace osu.Framework.IO.Stores
                 }
             }
 
-            foreach (var store in nestedFontStores)
+            for (int i = 0; i < nestedFontStores.Count; i++)
             {
-                var glyph = store.Get(fontName, character);
+                var glyph = nestedFontStores[i].Get(fontName, character);
                 if (glyph != null)
                     return namespacedGlyphCache[key] = glyph;
             }

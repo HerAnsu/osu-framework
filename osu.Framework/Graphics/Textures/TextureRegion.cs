@@ -13,6 +13,11 @@ namespace osu.Framework.Graphics.Textures
     {
         private readonly Texture parent;
         private readonly RectangleI bounds;
+        private readonly bool isDirectTextureParent;
+
+        private int cachedParentWidth = -1;
+        private int cachedParentHeight = -1;
+        private RectangleF cachedDefaultTextureRect;
 
         /// <summary>
         /// Creates a new sub-region of a <see cref="Texture"/>.
@@ -26,6 +31,7 @@ namespace osu.Framework.Graphics.Textures
         {
             this.parent = parent;
             this.bounds = bounds;
+            isDirectTextureParent = parent.GetType() == typeof(Texture);
         }
 
         public override int Width => bounds.Width;
@@ -77,6 +83,40 @@ namespace osu.Framework.Graphics.Textures
             return actualBounds / parent.ScaleAdjust;
         }
 
-        public override RectangleF GetTextureRect(RectangleF? area = null) => parent.GetTextureRect(boundsInParent(area));
+        public override RectangleF GetTextureRect(RectangleF? area = null)
+        {
+            if (isDirectTextureParent)
+            {
+                int parentWidth = parent.Width;
+                int parentHeight = parent.Height;
+
+                if (!area.HasValue)
+                {
+                    if (cachedParentWidth == parentWidth && cachedParentHeight == parentHeight)
+                        return cachedDefaultTextureRect;
+
+                    float invW = 1f / parentWidth;
+                    float invH = 1f / parentHeight;
+
+                    cachedDefaultTextureRect = new RectangleF(bounds.X * invW, bounds.Y * invH, bounds.Width * invW, bounds.Height * invH);
+                    cachedParentWidth = parentWidth;
+                    cachedParentHeight = parentHeight;
+                    return cachedDefaultTextureRect;
+                }
+
+                RectangleF rect = area.Value;
+                float scale = ScaleAdjust;
+                float invParentW = 1f / parentWidth;
+                float invParentH = 1f / parentHeight;
+
+                return new RectangleF(
+                    (bounds.X + rect.X * scale) * invParentW,
+                    (bounds.Y + rect.Y * scale) * invParentH,
+                    rect.Width * scale * invParentW,
+                    rect.Height * scale * invParentH);
+            }
+
+            return parent.GetTextureRect(boundsInParent(area));
+        }
     }
 }

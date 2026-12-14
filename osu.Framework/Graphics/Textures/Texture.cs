@@ -270,12 +270,22 @@ namespace osu.Framework.Graphics.Textures
         /// <returns>The UV coordinates of <paramref name="area"/> in this texture.</returns>
         public virtual RectangleF GetTextureRect(RectangleF? area = null)
         {
-            RectangleF texRect = area ?? new RectangleF(0, 0, DisplayWidth, DisplayHeight);
+            if (!area.HasValue)
+            {
+                if (Width > 0 && Height > 0)
+                    return new RectangleF(0, 0, 1, 1);
 
-            texRect.X *= ScaleAdjust / Width;
-            texRect.Y *= ScaleAdjust / Height;
-            texRect.Width *= ScaleAdjust / Width;
-            texRect.Height *= ScaleAdjust / Height;
+                return new RectangleF(0, 0, DisplayWidth * (ScaleAdjust / Width), DisplayHeight * (ScaleAdjust / Height));
+            }
+
+            RectangleF texRect = area.Value;
+            float scaleX = ScaleAdjust / Width;
+            float scaleY = ScaleAdjust / Height;
+
+            texRect.X *= scaleX;
+            texRect.Y *= scaleY;
+            texRect.Width *= scaleX;
+            texRect.Height *= scaleY;
 
             return texRect;
         }

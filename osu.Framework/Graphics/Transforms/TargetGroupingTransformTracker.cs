@@ -31,7 +31,7 @@ namespace osu.Framework.Graphics.Transforms
 
         private readonly Transformable transformable;
 
-        private readonly Queue<(ITransformSequence sequence, Action<ITransformSequence> action)> removalActions = new Queue<(ITransformSequence, Action<ITransformSequence>)>();
+        private Queue<(ITransformSequence sequence, bool isAbort)> removalActions;
 
         /// <summary>
         /// Used to assign a monotonically increasing ID to <see cref="Transform"/>s as they are added. This member is
@@ -40,16 +40,34 @@ namespace osu.Framework.Graphics.Transforms
         private ulong currentTransformID;
 
         /// <summary>
-        /// The index of the last transform in <see cref="transforms"/> to be applied to completion.
+        /// Fast-path single-member tracking avoiding Dictionary/HashSet allocations for the common case
+        /// where a <see cref="TargetGrouping"/> only ever tracks one <see cref="Transform.TargetMember"/>.
         /// </summary>
-        private readonly Dictionary<string, int> lastAppliedTransformIndices = new Dictionary<string, int>();
+        private string singleTargetMember;
+        private int singleLastAppliedIndex;
+
+        /// <summary>
+        /// The index of the last transform in <see cref="transforms"/> to be applied to completion (only allocated for multi-member groupings).
+        /// </summary>
+        private Dictionary<string, int> lastAppliedTransformIndices;
+
+        /// <summary>
+        /// Cached minimum across all tracked members' last applied indices for O(1) lookup in <see cref="UpdateTransforms"/>.
+        /// </summary>
+        private int cachedMinLastAppliedIndex;
 
         /// <summary>
         /// All <see cref="Transform.TargetMember"/>s which are handled by this tracker.
         /// </summary>
-        public IEnumerable<string> TargetMembers => targetMembers;
+        public IEnumerable<string> TargetMembers => targetMembers ?? (singleTargetMember != null ? (IEnumerable<string>)new[] { singleTargetMember } : Array.Empty<string>());
 
-        private readonly HashSet<string> targetMembers = new HashSet<string>();
+        private HashSet<string> targetMembers;
+
+        internal bool HasTargetMember(string targetMember) =>
+            targetMembers != null ? targetMembers.Contains(targetMember) : singleTargetMember == targetMember;
+
+        internal bool HasMultiMemberCollections => targetMembers != null || lastAppliedTransformIndices != null;
+        internal bool HasRemovalActionsQueue => removalActions != null;
 
         public TargetGroupingTransformTracker(Transformable transformable, string targetGrouping)
         {
@@ -62,6 +80,12 @@ namespace osu.Framework.Graphics.Transforms
 
         public void UpdateTransforms(in double time, bool rewinding)
         {
+            if (transforms.Count == 0)
+                return;
+
+            if (!rewinding && cachedMinLastAppliedIndex >= transforms.Count)
+                return;
+
             if (rewinding && !transformable.RemoveCompletedTransforms)
             {
                 resetLastAppliedCache();
@@ -143,7 +167,7 @@ namespace osu.Framework.Graphics.Transforms
                             i--;
 
                             if (u.AbortTargetSequence != null)
-                                removalActions.Enqueue((u.AbortTargetSequence, s => s.TransformAborted()));
+                                enqueueRemovalAction(u.AbortTargetSequence, isAbort: true);
                         }
                         else
                             u.AppliedToEnd = true;
@@ -199,7 +223,7 @@ namespace osu.Framework.Graphics.Transforms
                             flushAppliedCache = true;
                         }
                         else if (t.CompletionTargetSequence != null)
-                            removalActions.Enqueue((t.CompletionTargetSequence, s => s.TransformCompleted()));
+                            enqueueRemovalAction(t.CompletionTargetSequence, isAbort: false);
                     }
                 }
 
@@ -229,7 +253,7 @@ namespace osu.Framework.Graphics.Transforms
             if (transform.TargetGrouping != TargetGrouping)
                 throw new ArgumentException($"Target grouping \"{transform.TargetGrouping}\" does not match this tracker's grouping \"{TargetGrouping}\".", nameof(transform));
 
-            targetMembers.Add(transform.TargetMember);
+            trackTargetMember(transform.TargetMember);
 
             // This contains check may be optimized away in the future, should it become a bottleneck
             if (transform.TransformID != 0 && transforms.Contains(transform))
@@ -248,7 +272,7 @@ namespace osu.Framework.Graphics.Transforms
                 {
                     transforms.RemoveAt(i--);
                     if (t.AbortTargetSequence != null)
-                        removalActions.Enqueue((t.AbortTargetSequence, s => s.TransformAborted()));
+                        enqueueRemovalAction(t.AbortTargetSequence, isAbort: true);
                 }
             }
 
@@ -287,7 +311,7 @@ namespace osu.Framework.Graphics.Transforms
                     {
                         transforms.RemoveAt(i--);
                         if (t.AbortTargetSequence != null)
-                            removalActions.Enqueue((t.AbortTargetSequence, s => s.TransformAborted()));
+                            enqueueRemovalAction(t.AbortTargetSequence, isAbort: true);
                     }
                 }
             }
@@ -301,7 +325,7 @@ namespace osu.Framework.Graphics.Transforms
                     {
                         transforms.RemoveAt(i--);
                         if (t.AbortTargetSequence != null)
-                            removalActions.Enqueue((t.AbortTargetSequence, s => s.TransformAborted()));
+                            enqueueRemovalAction(t.AbortTargetSequence, isAbort: true);
                     }
                 }
             }
@@ -318,20 +342,35 @@ namespace osu.Framework.Graphics.Transforms
         /// </param>
         public virtual void FinishTransforms(string targetMember = null)
         {
-            Func<Transform, bool> toFlushPredicate;
-            if (targetMember == null)
-                toFlushPredicate = t => !t.IsLooping;
-            else
-                toFlushPredicate = t => !t.IsLooping && t.TargetMember == targetMember;
+            if (transforms.Count == 0)
+            {
+                resetLastAppliedCache();
+                return;
+            }
+
+            List<Transform> toFlush = null;
 
             // Flush is undefined for endlessly looping transforms
-            var toFlush = transforms.Where(toFlushPredicate).ToArray();
+            for (int i = 0; i < transforms.Count; i++)
+            {
+                var t = transforms[i];
+                if (t.IsLooping || (targetMember != null && t.TargetMember != targetMember))
+                    continue;
 
-            transforms.RemoveAll(t => toFlushPredicate(t));
+                toFlush ??= new List<Transform>();
+                toFlush.Add(t);
+                transforms.RemoveAt(i--);
+            }
+
             resetLastAppliedCache();
 
-            foreach (Transform t in toFlush)
+            if (toFlush == null)
+                return;
+
+            for (int i = 0; i < toFlush.Count; i++)
             {
+                Transform t = toFlush[i];
+
                 if (!t.HasStartValue)
                 {
                     t.ReadIntoStartValue();
@@ -343,10 +382,55 @@ namespace osu.Framework.Graphics.Transforms
             }
         }
 
+        private void enqueueRemovalAction(ITransformSequence sequence, bool isAbort)
+        {
+            removalActions ??= new Queue<(ITransformSequence, bool)>();
+            removalActions.Enqueue((sequence, isAbort));
+        }
+
         private void invokePendingRemovalActions()
         {
+            if (removalActions == null)
+                return;
+
             while (removalActions.TryDequeue(out var item))
-                item.action(item.sequence);
+            {
+                if (item.isAbort)
+                    item.sequence.TransformAborted();
+                else
+                    item.sequence.TransformCompleted();
+            }
+        }
+
+        private void trackTargetMember(string targetMember)
+        {
+            if (targetMembers != null)
+            {
+                if (targetMembers.Add(targetMember))
+                {
+                    lastAppliedTransformIndices[targetMember] = 0;
+                    cachedMinLastAppliedIndex = 0;
+                }
+
+                return;
+            }
+
+            if (singleTargetMember == null)
+            {
+                singleTargetMember = targetMember;
+                return;
+            }
+
+            if (singleTargetMember == targetMember)
+                return;
+
+            targetMembers = new HashSet<string> { singleTargetMember, targetMember };
+            lastAppliedTransformIndices = new Dictionary<string, int>
+            {
+                [singleTargetMember] = singleLastAppliedIndex,
+                [targetMember] = 0
+            };
+            cachedMinLastAppliedIndex = 0;
         }
 
         /// <summary>
@@ -356,17 +440,10 @@ namespace osu.Framework.Graphics.Transforms
         private int getLastAppliedIndex(string targetMember = null)
         {
             if (targetMember == null)
-            {
-                int min = int.MaxValue;
+                return cachedMinLastAppliedIndex;
 
-                foreach (int i in lastAppliedTransformIndices.Values)
-                {
-                    if (i < min)
-                        min = i;
-                }
-
-                return min;
-            }
+            if (lastAppliedTransformIndices == null)
+                return singleTargetMember == targetMember ? singleLastAppliedIndex : 0;
 
             return lastAppliedTransformIndices.GetValueOrDefault(targetMember, 0);
         }
@@ -378,7 +455,28 @@ namespace osu.Framework.Graphics.Transforms
         /// <param name="index">The index of the transform in <see cref="transforms"/>.</param>
         private void setLastAppliedIndex(string targetMember, int index)
         {
+            if (lastAppliedTransformIndices == null)
+            {
+                if (singleTargetMember == targetMember)
+                {
+                    singleLastAppliedIndex = index;
+                    cachedMinLastAppliedIndex = index;
+                }
+
+                return;
+            }
+
             lastAppliedTransformIndices[targetMember] = index;
+
+            int min = int.MaxValue;
+
+            foreach (int i in lastAppliedTransformIndices.Values)
+            {
+                if (i < min)
+                    min = i;
+            }
+
+            cachedMinLastAppliedIndex = min;
         }
 
         /// <summary>
@@ -386,6 +484,14 @@ namespace osu.Framework.Graphics.Transforms
         /// </summary>
         private void resetLastAppliedCache()
         {
+            cachedMinLastAppliedIndex = 0;
+
+            if (lastAppliedTransformIndices == null)
+            {
+                singleLastAppliedIndex = 0;
+                return;
+            }
+
             foreach (string tracked in targetMembers)
                 lastAppliedTransformIndices[tracked] = 0;
         }

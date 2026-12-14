@@ -14,6 +14,12 @@ namespace osu.Framework.Graphics
         public Matrix3 Matrix;
         public Matrix3 MatrixInverse;
 
+        internal static readonly DrawInfo Identity = new DrawInfo
+        {
+            Matrix = Matrix3.Identity,
+            MatrixInverse = Matrix3.Identity,
+        };
+
         public DrawInfo(Matrix3? matrix = null, Matrix3? matrixInverse = null)
         {
             Matrix = matrix ?? Matrix3.Identity;
@@ -39,8 +45,9 @@ namespace osu.Framework.Graphics
             if (rotation != 0)
             {
                 float radians = float.DegreesToRadians(rotation);
-                MatrixExtensions.RotateFromLeft(ref Matrix, radians);
-                MatrixExtensions.RotateFromRight(ref MatrixInverse, -radians);
+                (float sin, float cos) = MathF.SinCos(radians);
+                MatrixExtensions.RotateFromLeft(ref Matrix, sin, cos);
+                MatrixExtensions.RotateFromRight(ref MatrixInverse, -sin, cos);
             }
 
             if (shear != Vector2.Zero)

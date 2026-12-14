@@ -26,6 +26,7 @@ namespace osu.Framework.Graphics.Lines
             private readonly List<Line> segments = new List<Line>();
 
             private float radius;
+            private float lastUploadedRadius = float.NaN;
             private IShader? pathShader;
             private IUniformBuffer<PathParameters>? parametersBuffer;
 
@@ -73,11 +74,20 @@ namespace osu.Framework.Graphics.Lines
 
                 pathShader.Bind();
 
-                parametersBuffer ??= renderer.CreateUniformBuffer<PathParameters>();
-                parametersBuffer.Data = new PathParameters
+                if (parametersBuffer == null)
                 {
-                    Radius = radius,
-                };
+                    parametersBuffer = renderer.CreateUniformBuffer<PathParameters>();
+                    lastUploadedRadius = float.NaN;
+                }
+
+                if (lastUploadedRadius != radius)
+                {
+                    parametersBuffer.Data = new PathParameters
+                    {
+                        Radius = radius,
+                    };
+                    lastUploadedRadius = radius;
+                }
                 pathShader.BindUniformBlock("m_PathParameters", parametersBuffer);
 
                 updateVertexBuffer();
@@ -122,8 +132,9 @@ namespace osu.Framework.Graphics.Lines
                     if (dot < 0)
                     {
                         Vector2.PerpDot(ref dir, ref dir2, out float pDot);
-                        float thetaDiff = Math.Abs(MathF.Atan(pDot / dot));
-                        startOffset *= (float)Math.Sin(thetaDiff);
+                        // sin(|atan(pDot / dot)|) == |pDot| / sqrt(dot^2 + pDot^2)
+                        float absPDot = MathF.Abs(pDot);
+                        startOffset *= absPDot / MathF.Sqrt(dot * dot + absPDot * absPDot);
                     }
                 }
 

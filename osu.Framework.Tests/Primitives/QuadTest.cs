@@ -209,5 +209,28 @@ namespace osu.Framework.Tests.Primitives
                 return quad * matrix;
             }
         }
+
+        [Test]
+        public void TestFromRectangleWithMatrixMatchesQuadMultiply()
+        {
+            var rect = new RectangleF(-12.5f, 7.25f, 140f, 85.5f);
+            var drawInfo = osu.Framework.Graphics.DrawInfo.Identity;
+            drawInfo.ApplyTransform(new Vector2(320f, 180f), new Vector2(1.75f, 0.8f), 37.5f, new Vector2(0.15f, -0.25f), new Vector2(50f, 30f));
+
+            Quad fast = Quad.FromRectangle(rect, in drawInfo.Matrix);
+            Quad baseline = Quad.FromRectangle(rect) * drawInfo.Matrix;
+
+            Assert.That(fast.AlmostEquals(baseline), Is.True);
+
+            // Verify DrawInfo.ApplyTransform single-SinCos rotation keeps Matrix * MatrixInverse == Identity.
+            Matrix3 product = drawInfo.Matrix * drawInfo.MatrixInverse;
+            Assert.That(product.M11, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(product.M22, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(product.M33, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(product.M12, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(product.M21, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(product.M31, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(product.M32, Is.EqualTo(0f).Within(1e-4f));
+        }
     }
 }

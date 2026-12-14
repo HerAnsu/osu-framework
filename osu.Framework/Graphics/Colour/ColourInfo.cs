@@ -155,13 +155,20 @@ namespace osu.Framework.Graphics.Colour
             BottomRight = newBottomRight;
         }
 
-        internal static ColourInfo Multiply(ColourInfo first, ColourInfo second) => new ColourInfo
+        internal static ColourInfo Multiply(ColourInfo first, ColourInfo second)
         {
-            TopLeft = first.TopLeft * second.TopLeft,
-            BottomLeft = first.BottomLeft * second.BottomLeft,
-            TopRight = first.TopRight * second.TopRight,
-            BottomRight = first.BottomRight * second.BottomRight
-        };
+            if (first.HasSingleColour && second.HasSingleColour)
+                return SingleColour(first.TopLeft * second.TopLeft);
+
+            return new ColourInfo
+            {
+                TopLeft = first.TopLeft * second.TopLeft,
+                BottomLeft = first.BottomLeft * second.BottomLeft,
+                TopRight = first.TopRight * second.TopRight,
+                BottomRight = first.BottomRight * second.BottomRight,
+                HasSingleColour = false,
+            };
+        }
 
         /// <summary>
         /// Created a new ColourInfo with the alpha value of the colours of all vertices
@@ -230,6 +237,9 @@ namespace osu.Framework.Graphics.Colour
         {
             get
             {
+                if (HasSingleColour)
+                    return TopLeft.Alpha;
+
                 float max = TopLeft.Alpha;
                 if (TopRight.Alpha > max) max = TopRight.Alpha;
                 if (BottomLeft.Alpha > max) max = BottomLeft.Alpha;
@@ -246,6 +256,9 @@ namespace osu.Framework.Graphics.Colour
         {
             get
             {
+                if (HasSingleColour)
+                    return TopLeft.Alpha;
+
                 float min = TopLeft.Alpha;
                 if (TopRight.Alpha < min) min = TopRight.Alpha;
                 if (BottomLeft.Alpha < min) min = BottomLeft.Alpha;

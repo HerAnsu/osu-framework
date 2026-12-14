@@ -39,18 +39,59 @@ namespace osu.Framework.Graphics.Primitives
         public static implicit operator Quad(RectangleI r) => FromRectangle(r);
         public static implicit operator Quad(RectangleF r) => FromRectangle(r);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Quad FromRectangle(RectangleF rectangle) =>
             new Quad(new Vector2(rectangle.Left, rectangle.Top),
                 new Vector2(rectangle.Right, rectangle.Top),
                 new Vector2(rectangle.Left, rectangle.Bottom),
                 new Vector2(rectangle.Right, rectangle.Bottom));
 
-        public static Quad operator *(Quad r, Matrix3 m) =>
-            new Quad(
-                Vector2Extensions.Transform(r.TopLeft, m),
-                Vector2Extensions.Transform(r.TopRight, m),
-                Vector2Extensions.Transform(r.BottomLeft, m),
-                Vector2Extensions.Transform(r.BottomRight, m));
+        /// <summary>
+        /// Constructs a screen-space <see cref="Quad"/> by transforming an axis-aligned <see cref="RectangleF"/> with an affine <see cref="Matrix3"/>,
+        /// reusing shared X/Y products across corner pairs.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static Quad FromRectangle(RectangleF rectangle, in Matrix3 m)
+        {
+            float left = rectangle.Left;
+            float right = rectangle.Right;
+            float top = rectangle.Top;
+            float bottom = rectangle.Bottom;
+
+            float m11 = m.Row0.X, m12 = m.Row0.Y;
+            float m21 = m.Row1.X, m22 = m.Row1.Y;
+            float m31 = m.Row2.X, m32 = m.Row2.Y;
+
+            float lx = m11 * left + m31;
+            float ly = m12 * left + m32;
+            float rx = m11 * right + m31;
+            float ry = m12 * right + m32;
+
+            float tx = m21 * top;
+            float ty = m22 * top;
+            float bx = m21 * bottom;
+            float by = m22 * bottom;
+
+            return new Quad(
+                new Vector2(lx + tx, ly + ty),
+                new Vector2(rx + tx, ry + ty),
+                new Vector2(lx + bx, ly + by),
+                new Vector2(rx + bx, ry + by));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Quad operator *(Quad r, Matrix3 m)
+        {
+            float m11 = m.Row0.X, m12 = m.Row0.Y;
+            float m21 = m.Row1.X, m22 = m.Row1.Y;
+            float m31 = m.Row2.X, m32 = m.Row2.Y;
+
+            return new Quad(
+                new Vector2(m11 * r.TopLeft.X + m21 * r.TopLeft.Y + m31, m12 * r.TopLeft.X + m22 * r.TopLeft.Y + m32),
+                new Vector2(m11 * r.TopRight.X + m21 * r.TopRight.Y + m31, m12 * r.TopRight.X + m22 * r.TopRight.Y + m32),
+                new Vector2(m11 * r.BottomLeft.X + m21 * r.BottomLeft.Y + m31, m12 * r.BottomLeft.X + m22 * r.BottomLeft.Y + m32),
+                new Vector2(m11 * r.BottomRight.X + m21 * r.BottomRight.Y + m31, m12 * r.BottomRight.X + m22 * r.BottomRight.Y + m32));
+        }
 
         public Matrix2 BasisTransform
         {

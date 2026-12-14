@@ -181,18 +181,27 @@ namespace osu.Framework.Graphics.Lines
 
                 if (vertices.Count > 0)
                 {
-                    float minX = 0;
-                    float minY = 0;
-                    float maxX = 0;
-                    float maxY = 0;
+                    ReadOnlySpan<Vector2> span = CollectionsMarshal.AsSpan(vertices);
+                    float radius = PathRadius;
 
-                    foreach (var v in vertices)
+                    float minX = span[0].X;
+                    float minY = span[0].Y;
+                    float maxX = minX;
+                    float maxY = minY;
+
+                    for (int i = 1; i < span.Length; i++)
                     {
-                        minX = Math.Min(minX, v.X - PathRadius);
-                        minY = Math.Min(minY, v.Y - PathRadius);
-                        maxX = Math.Max(maxX, v.X + PathRadius);
-                        maxY = Math.Max(maxY, v.Y + PathRadius);
+                        Vector2 v = span[i];
+                        if (v.X < minX) minX = v.X;
+                        if (v.X > maxX) maxX = v.X;
+                        if (v.Y < minY) minY = v.Y;
+                        if (v.Y > maxY) maxY = v.Y;
                     }
+
+                    minX = Math.Min(0, minX - radius);
+                    minY = Math.Min(0, minY - radius);
+                    maxX = Math.Max(0, maxX + radius);
+                    maxY = Math.Max(0, maxY + radius);
 
                     return vertexBoundsCache.Value = new RectangleF(minX, minY, maxX - minX, maxY - minY);
                 }
@@ -205,10 +214,11 @@ namespace osu.Framework.Graphics.Lines
         {
             var localPos = ToLocalSpace(screenSpacePos);
             float pathRadiusSquared = PathRadius * PathRadius;
+            var segs = segments;
 
-            foreach (var t in segments)
+            for (int i = 0; i < segs.Count; i++)
             {
-                if (t.DistanceSquaredToPoint(localPos) <= pathRadiusSquared)
+                if (segs[i].DistanceSquaredToPoint(localPos) <= pathRadiusSquared)
                     return true;
             }
 
@@ -258,11 +268,22 @@ namespace osu.Framework.Graphics.Lines
         {
             segmentsBacking.Clear();
 
-            if (vertices.Count > 1)
+            int count = vertices.Count;
+
+            if (count > 1)
             {
+                segmentsBacking.EnsureCapacity(count - 1);
+
+                ReadOnlySpan<Vector2> span = CollectionsMarshal.AsSpan(vertices);
                 Vector2 offset = vertexBounds.TopLeft;
-                for (int i = 0; i < vertices.Count - 1; ++i)
-                    segmentsBacking.Add(new Line(vertices[i] - offset, vertices[i + 1] - offset));
+                Vector2 prev = span[0] - offset;
+
+                for (int i = 1; i < span.Length; ++i)
+                {
+                    Vector2 next = span[i] - offset;
+                    segmentsBacking.Add(new Line(prev, next));
+                    prev = next;
+                }
             }
 
             segmentsCache.Validate();

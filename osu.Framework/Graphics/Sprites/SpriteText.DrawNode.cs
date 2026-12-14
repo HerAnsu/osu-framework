@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Rendering;
@@ -20,7 +21,7 @@ namespace osu.Framework.Graphics.Sprites
             protected new SpriteText Source => (SpriteText)base.Source;
 
             private bool shadow;
-            private ColourInfo shadowColour;
+            private ColourInfo finalShadowColour;
             private Vector2 shadowOffset;
 
             private List<ScreenSpaceCharacterPart>? parts;
@@ -39,8 +40,16 @@ namespace osu.Framework.Graphics.Sprites
 
                 if (shadow)
                 {
-                    shadowColour = Source.ShadowColour;
                     shadowOffset = Source.premultipliedShadowOffset;
+
+                    // Adjust shadow alpha based on highest component intensity to avoid muddy display of darker text.
+                    // Squared result for quadratic fall-off gives the best visual result.
+                    var avgColour = (Color4)DrawColourInfo.Colour.AverageColour;
+                    float maxComponent = Math.Max(Math.Max(avgColour.R, avgColour.G), avgColour.B);
+                    float shadowAlpha = maxComponent * maxComponent;
+
+                    finalShadowColour = DrawColourInfo.Colour;
+                    finalShadowColour.ApplyChild(((ColourInfo)Source.ShadowColour).MultiplyAlpha(shadowAlpha));
                 }
             }
 
@@ -50,32 +59,38 @@ namespace osu.Framework.Graphics.Sprites
 
                 base.Draw(renderer);
 
+                if (parts.Count == 0)
+                    return;
+
                 BindTextureShader(renderer);
 
-                var avgColour = (Color4)DrawColourInfo.Colour.AverageColour;
-                float shadowAlpha = MathF.Pow(Math.Max(Math.Max(avgColour.R, avgColour.G), avgColour.B), 2);
+                ReadOnlySpan<ScreenSpaceCharacterPart> span = CollectionsMarshal.AsSpan(parts);
 
-                //adjust shadow alpha based on highest component intensity to avoid muddy display of darker text.
-                //squared result for quadratic fall-off seems to give the best result.
-                var finalShadowColour = DrawColourInfo.Colour;
-                finalShadowColour.ApplyChild(shadowColour.MultiplyAlpha(shadowAlpha));
-
-                for (int i = 0; i < parts.Count; i++)
+                if (shadow)
                 {
-                    if (shadow)
+                    for (int i = 0; i < span.Length; i++)
                     {
-                        var shadowQuad = parts[i].DrawQuad;
+                        ref readonly var part = ref span[i];
+                        var shadowQuad = part.DrawQuad;
 
-                        renderer.DrawQuad(parts[i].Texture,
+                        renderer.DrawQuad(part.Texture,
                             new Quad(
                                 shadowQuad.TopLeft + shadowOffset,
                                 shadowQuad.TopRight + shadowOffset,
                                 shadowQuad.BottomLeft + shadowOffset,
                                 shadowQuad.BottomRight + shadowOffset),
-                            finalShadowColour, inflationPercentage: parts[i].InflationPercentage);
-                    }
+                            finalShadowColour, inflationPercentage: part.InflationPercentage);
 
-                    renderer.DrawQuad(parts[i].Texture, parts[i].DrawQuad, DrawColourInfo.Colour, inflationPercentage: parts[i].InflationPercentage);
+                        renderer.DrawQuad(part.Texture, part.DrawQuad, DrawColourInfo.Colour, inflationPercentage: part.InflationPercentage);
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        ref readonly var part = ref span[i];
+                        renderer.DrawQuad(part.Texture, part.DrawQuad, DrawColourInfo.Colour, inflationPercentage: part.InflationPercentage);
+                    }
                 }
 
                 UnbindTextureShader(renderer);
@@ -86,7 +101,8 @@ namespace osu.Framework.Graphics.Sprites
             /// </summary>
             private void updateScreenSpaceCharacters()
             {
-                int partCount = Source.characters.Count;
+                var characters = Source.characters;
+                int partCount = characters.Count;
 
                 if (parts == null)
                     parts = new List<ScreenSpaceCharacterPart>(partCount);
@@ -96,16 +112,23 @@ namespace osu.Framework.Graphics.Sprites
                     parts.EnsureCapacity(partCount);
                 }
 
-                Vector2 inflationAmount = DrawInfo.MatrixInverse.ExtractScale().Xy;
+                if (partCount == 0)
+                    return;
 
-                foreach (var character in Source.characters)
+                Vector2 inflationAmount = DrawInfo.MatrixInverse.ExtractScale().Xy;
+                Matrix3 matrix = DrawInfo.Matrix;
+
+                for (int i = 0; i < partCount; i++)
                 {
+                    var character = characters[i];
+                    RectangleF drawRect = character.DrawRectangle;
+
                     parts.Add(new ScreenSpaceCharacterPart
                     {
-                        DrawQuad = Source.ToScreenSpace(character.DrawRectangle.Inflate(inflationAmount)),
+                        DrawQuad = Quad.FromRectangle(drawRect.Inflate(inflationAmount), in matrix),
                         InflationPercentage = new Vector2(
-                            character.DrawRectangle.Size.X == 0 ? 0 : inflationAmount.X / character.DrawRectangle.Size.X,
-                            character.DrawRectangle.Size.Y == 0 ? 0 : inflationAmount.Y / character.DrawRectangle.Size.Y),
+                            drawRect.Width == 0 ? 0 : inflationAmount.X / drawRect.Width,
+                            drawRect.Height == 0 ? 0 : inflationAmount.Y / drawRect.Height),
                         Texture = character.Texture
                     });
                 }

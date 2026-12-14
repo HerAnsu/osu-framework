@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace osu.Framework.Statistics
 {
@@ -30,8 +31,10 @@ namespace osu.Framework.Statistics
             Jitter = 0;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Increment(StatisticsCounterType type) => ++COUNTERS[(int)type];
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Add(StatisticsCounterType type, long amount)
         {
             if (amount < 0)

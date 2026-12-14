@@ -489,7 +489,8 @@ namespace osu.Framework.Graphics
             if (scheduler != null)
             {
                 int amountScheduledTasks = scheduler.Update();
-                FrameStatistics.Add(StatisticsCounterType.ScheduleInvk, amountScheduledTasks);
+                if (amountScheduledTasks > 0)
+                    FrameStatistics.Add(StatisticsCounterType.ScheduleInvk, amountScheduledTasks);
             }
 
             Update();
@@ -512,7 +513,8 @@ namespace osu.Framework.Graphics
             return parent.ChildMaskingBounds;
         }
 
-        private RectangleF? lastMaskingBounds;
+        private bool hasLastMaskingBounds;
+        private RectangleF lastMaskingBounds;
 
         /// <summary>
         /// Updates all masking calculations for this <see cref="Drawable"/>.
@@ -526,9 +528,10 @@ namespace osu.Framework.Graphics
 
             var maskingBounds = ComputeMaskingBounds();
 
-            if (!maskingBacking.IsValid || lastMaskingBounds != maskingBounds)
+            if (!maskingBacking.IsValid || !hasLastMaskingBounds || lastMaskingBounds != maskingBounds)
             {
                 lastMaskingBounds = maskingBounds;
+                hasLastMaskingBounds = true;
                 IsMaskedAway = maskingBacking.Value = ComputeIsMaskedAway(maskingBounds);
             }
 
@@ -1602,7 +1605,7 @@ namespace osu.Framework.Graphics
 
         private DrawInfo computeDrawInfo()
         {
-            DrawInfo di = Parent?.DrawInfo ?? new DrawInfo(null);
+            DrawInfo di = Parent?.DrawInfo ?? DrawInfo.Identity;
 
             Vector2 pos = DrawPosition + AnchorPosition;
             Vector2 drawScale = DrawScale;
@@ -1815,6 +1818,10 @@ namespace osu.Framework.Graphics
 
             while (nextLayout != null)
             {
+                // Skip already-invalidated layout members before checking source, flags, or Conditions delegates.
+                if (!nextLayout.IsValid)
+                    goto NextLayoutIteration;
+
                 // Only invalidate layout members that accept the given source.
                 if ((nextLayout.Source & source) == 0)
                     goto NextLayoutIteration;
@@ -1956,7 +1963,8 @@ namespace osu.Framework.Graphics
             if (other == this)
                 return input;
 
-            return Quad.FromRectangle(input) * (DrawInfo.Matrix * other.DrawInfo.MatrixInverse);
+            Matrix3 matrix = DrawInfo.Matrix * other.DrawInfo.MatrixInverse;
+            return Quad.FromRectangle(input, in matrix);
         }
 
         /// <summary>
@@ -1985,7 +1993,11 @@ namespace osu.Framework.Graphics
         /// </summary>
         /// <param name="input">A rectangle in local coordinates.</param>
         /// <returns>The quad in screen coordinates.</returns>
-        public Quad ToScreenSpace(RectangleF input) => Quad.FromRectangle(input) * DrawInfo.Matrix;
+        public Quad ToScreenSpace(RectangleF input)
+        {
+            Matrix3 matrix = DrawInfo.Matrix;
+            return Quad.FromRectangle(input, in matrix);
+        }
 
         /// <summary>
         /// Accepts a vector in screen coordinates and converts it to coordinates in local space.

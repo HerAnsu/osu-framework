@@ -110,17 +110,18 @@ namespace osu.Framework.Graphics.Containers
                 max.Y = AutoSizeAxes.HasFlagFast(Axes.Y) ? float.MaxValue : s.Y;
             }
 
-            var children = FlowingChildren.ToArray();
-            if (children.Length == 0)
+            IReadOnlyList<Drawable> children = FlowingChildren as IReadOnlyList<Drawable> ?? FlowingChildren.ToArray();
+            int childrenCount = children.Count;
+            if (childrenCount == 0)
                 yield break;
 
             // The positions for each child we will return later on.
-            var layoutPositions = ArrayPool<Vector2>.Shared.Rent(children.Length);
+            var layoutPositions = ArrayPool<Vector2>.Shared.Rent(childrenCount);
 
             // We need to keep track of row widths such that we can compute correct
             // positions for horizontal centre anchor children.
             // We also store for each child to which row it belongs.
-            int[] rowIndices = ArrayPool<int>.Shared.Rent(children.Length);
+            int[] rowIndices = ArrayPool<int>.Shared.Rent(childrenCount);
 
             var rowOffsetsToMiddle = new List<float> { 0 };
 
@@ -136,7 +137,7 @@ namespace osu.Framework.Graphics.Containers
             // defer the return of the rented lists
             try
             {
-                for (int i = 0; i < children.Length; ++i)
+                for (int i = 0; i < childrenCount; ++i)
                 {
                     Drawable c = children[i];
 
@@ -207,7 +208,7 @@ namespace osu.Framework.Graphics.Containers
                     rowIndices[i] = rowOffsetsToMiddle.Count - 1;
                     Vector2 stride = Vector2.Zero;
 
-                    if (i < children.Length - 1)
+                    if (i < childrenCount - 1)
                     {
                         // Compute stride. Note, that the stride depends on the origins of the drawables
                         // on both sides of the step to be taken.
@@ -226,13 +227,13 @@ namespace osu.Framework.Graphics.Containers
                     current.X += stride.X;
                 }
 
-                float height = layoutPositions[children.Length - 1].Y;
+                float height = layoutPositions[childrenCount - 1].Y;
 
                 Vector2 ourRelativeAnchor = children[0].RelativeAnchorPosition;
 
                 // Second pass, adjusting the positions for anchors of children.
                 // Uses rowWidths and height for centre-anchors.
-                for (int i = 0; i < children.Length; i++)
+                for (int i = 0; i < childrenCount; i++)
                 {
                     var c = children[i];
 

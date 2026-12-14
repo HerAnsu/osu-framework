@@ -64,6 +64,26 @@ namespace osu.Framework.Lists
                 list.Clear();
         }
 
+        /// <summary>
+        /// Copies all currently alive items into a new array without boxing the enumerator.
+        /// Returns <see cref="Array.Empty{T}"/> when empty.
+        /// </summary>
+        public T[] ToArray()
+        {
+            lock (list)
+            {
+                List<T>? items = null;
+
+                foreach (T item in list)
+                {
+                    items ??= new List<T>();
+                    items.Add(item);
+                }
+
+                return items != null ? items.ToArray() : Array.Empty<T>();
+            }
+        }
+
         public Enumerator GetEnumerator() => new Enumerator(list);
 
         IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
