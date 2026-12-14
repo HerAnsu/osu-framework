@@ -277,14 +277,14 @@ namespace osu.Framework.Input.Handlers.Midi
 
             void noteOn()
             {
-                PendingInputs.Enqueue(new MidiKeyInput((MidiKey)key, velocity, true));
+                EnqueueInput(new MidiKeyInput((MidiKey)key, velocity, true), isUrgent: true);
                 FrameStatistics.Increment(StatisticsCounterType.MidiEvents);
                 statistic_total_events.Value++;
             }
 
             void noteOff()
             {
-                PendingInputs.Enqueue(new MidiKeyInput((MidiKey)key, 0, false));
+                EnqueueInput(new MidiKeyInput((MidiKey)key, 0, false), isUrgent: true);
                 FrameStatistics.Increment(StatisticsCounterType.MidiEvents);
                 statistic_total_events.Value++;
             }

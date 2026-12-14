@@ -211,15 +211,15 @@ namespace osu.Framework.Input.Handlers.Mouse
             enqueueInput(new MousePositionRelativeInput { Delta = delta * (float)Sensitivity.Value });
         }
 
-        private void handleMouseDown(MouseButton button) => enqueueInput(new MouseButtonInput(button, true));
+        private void handleMouseDown(MouseButton button) => enqueueInput(new MouseButtonInput(button, true), isUrgent: true);
 
-        private void handleMouseUp(MouseButton button) => enqueueInput(new MouseButtonInput(button, false));
+        private void handleMouseUp(MouseButton button) => enqueueInput(new MouseButtonInput(button, false), isUrgent: true);
 
-        private void handleMouseWheel(Vector2 delta, bool precise) => enqueueInput(new MouseScrollRelativeInput { Delta = delta, IsPrecise = precise });
+        private void handleMouseWheel(Vector2 delta, bool precise) => enqueueInput(new MouseScrollRelativeInput { Delta = delta, IsPrecise = precise }, isUrgent: true);
 
-        private void enqueueInput(IInput input)
+        private void enqueueInput(IInput input, bool isUrgent = false)
         {
-            PendingInputs.Enqueue(input);
+            EnqueueInput(input, isUrgent);
             FrameStatistics.Increment(StatisticsCounterType.MouseEvents);
             statistic_total_events.Value++;
         }

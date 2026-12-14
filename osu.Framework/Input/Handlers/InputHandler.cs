@@ -32,6 +32,7 @@ namespace osu.Framework.Input.Handlers
         private static readonly Logger logger = Logger.GetLogger(LoggingTarget.Input);
 
         private bool isInitialized;
+        private Action urgentInputSignal;
 
         /// <summary>
         /// Used to initialize resources specific to this InputHandler. It gets called once.
@@ -42,6 +43,7 @@ namespace osu.Framework.Input.Handlers
             if (isInitialized)
                 throw new InvalidOperationException($"{nameof(Initialize)} was run more than once");
 
+            urgentInputSignal = host != null ? host.SignalUrgentInput : null;
             isInitialized = true;
             return true;
         }
@@ -58,6 +60,14 @@ namespace osu.Framework.Input.Handlers
         }
 
         protected ConcurrentQueue<IInput> PendingInputs = new ConcurrentQueue<IInput>();
+
+        protected void EnqueueInput(IInput input, bool isUrgent = false)
+        {
+            PendingInputs.Enqueue(input);
+
+            if (isUrgent)
+                urgentInputSignal?.Invoke();
+        }
 
         private readonly Lock pendingInputsRetrievalLock = new Lock();
 

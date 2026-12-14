@@ -465,6 +465,8 @@ namespace osu.Framework.Platform
         {
             if (Root == null) return;
 
+            UpdateThread.Clock.ResetPendingWake();
+
             frameCount++;
 
             if (Window == null)
@@ -1328,6 +1330,8 @@ namespace osu.Framework.Platform
         /// </summary>
         private const int maximum_sane_fps = GameThread.DEFAULT_ACTIVE_HZ;
 
+        internal void SignalUrgentInput() => UpdateThread?.Clock.SignalWake();
+
         private void updateFrameSyncMode()
         {
             if (Window == null)
@@ -1385,6 +1389,10 @@ namespace osu.Framework.Platform
                 drawLimiter = Math.Min(maximum_sane_fps, drawLimiter);
                 updateLimiter = Math.Min(maximum_sane_fps, updateLimiter);
             }
+
+            // Keep update input/cursor polling at >= 1000 Hz when running multi-threaded even under lower Draw caps (e.g. 60 Hz VSync/Limit2x).
+            if (executionMode.Value == ExecutionMode.MultiThreaded)
+                updateLimiter = Math.Max(updateLimiter, GameThread.DEFAULT_ACTIVE_HZ);
 
             MaximumDrawHz = drawLimiter;
             MaximumUpdateHz = executionMode.Value == ExecutionMode.SingleThread ? drawLimiter : updateLimiter;

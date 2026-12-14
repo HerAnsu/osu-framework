@@ -51,16 +51,16 @@ namespace osu.Framework.Input.Handlers.Joystick
             return true;
         }
 
-        private void enqueueJoystickEvent(IInput evt)
+        private void enqueueJoystickEvent(IInput evt, bool isUrgent = false)
         {
-            PendingInputs.Enqueue(evt);
+            EnqueueInput(evt, isUrgent);
             FrameStatistics.Increment(StatisticsCounterType.JoystickEvents);
             statistic_total_events.Value++;
         }
 
-        private void enqueueJoystickButtonDown(JoystickButton button) => enqueueJoystickEvent(new JoystickButtonInput(button, true));
+        private void enqueueJoystickButtonDown(JoystickButton button) => enqueueJoystickEvent(new JoystickButtonInput(button, true), isUrgent: true);
 
-        private void enqueueJoystickButtonUp(JoystickButton button) => enqueueJoystickEvent(new JoystickButtonInput(button, false));
+        private void enqueueJoystickButtonUp(JoystickButton button) => enqueueJoystickEvent(new JoystickButtonInput(button, false), isUrgent: true);
 
         /// <summary>
         /// Enqueues a <see cref="JoystickAxisInput"/> taking into account the axis deadzone.

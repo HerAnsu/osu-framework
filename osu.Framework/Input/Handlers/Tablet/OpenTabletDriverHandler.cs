@@ -177,7 +177,7 @@ namespace osu.Framework.Input.Handlers.Tablet
             if (pressed == penPressed)
                 return;
 
-            enqueueInput(new MouseButtonInputFromPen(pressed) { DeviceType = lastTabletDeviceType });
+            enqueueInput(new MouseButtonInputFromPen(pressed) { DeviceType = lastTabletDeviceType }, isUrgent: true);
             penPressed = pressed;
         }
 
@@ -276,12 +276,12 @@ namespace osu.Framework.Input.Handlers.Tablet
             enqueueInput(new TabletAuxiliaryButtonInput(buttons));
         }
 
-        private void enqueueInput(IInput input)
+        private void enqueueInput(IInput input, bool isUrgent = false)
         {
             if (!windowActive.Value)
                 return;
 
-            PendingInputs.Enqueue(input);
+            EnqueueInput(input, isUrgent);
             FrameStatistics.Increment(StatisticsCounterType.TabletEvents);
             statistic_total_events.Value++;
         }

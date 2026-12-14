@@ -50,7 +50,7 @@ namespace osu.Framework.Input.Handlers.Touch
 
         private void enqueueTouch(Input.Touch touch, bool activate)
         {
-            PendingInputs.Enqueue(new TouchInput(touch, activate));
+            EnqueueInput(new TouchInput(touch, activate), isUrgent: true);
             FrameStatistics.Increment(StatisticsCounterType.TouchEvents);
             statistic_total_events.Value++;
         }

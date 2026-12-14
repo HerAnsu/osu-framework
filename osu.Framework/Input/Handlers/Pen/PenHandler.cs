@@ -74,19 +74,19 @@ namespace osu.Framework.Input.Handlers.Pen
         private void handlePenTouch(TabletPenDeviceType deviceType, bool pressed, Vector2 position)
         {
             if (deviceType == TabletPenDeviceType.Direct)
-                enqueueInput(new TouchInput(new Input.Touch(TouchSource.PenTouch, position), pressed));
+                enqueueInput(new TouchInput(new Input.Touch(TouchSource.PenTouch, position), pressed), isUrgent: true);
             else
-                enqueueInput(new MouseButtonInputFromPen(pressed) { DeviceType = deviceType });
+                enqueueInput(new MouseButtonInputFromPen(pressed) { DeviceType = deviceType }, isUrgent: true);
         }
 
         private void handlePenButton(TabletPenButton button, bool pressed)
         {
-            enqueueInput(new TabletPenButtonInput(button, pressed));
+            enqueueInput(new TabletPenButtonInput(button, pressed), isUrgent: true);
         }
 
-        private void enqueueInput(IInput input)
+        private void enqueueInput(IInput input, bool isUrgent = false)
         {
-            PendingInputs.Enqueue(input);
+            EnqueueInput(input, isUrgent);
             FrameStatistics.Increment(StatisticsCounterType.TabletEvents);
             statistic_total_events.Value++;
         }

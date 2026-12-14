@@ -44,6 +44,7 @@ namespace osu.Framework.Platform.Windows.Native
 
         public const uint INFINITE = 0xffffffff;
         internal const uint WAIT_OBJECT_0 = 0x00000000;
+        internal const uint WAIT_ABANDONED_0 = 0x00000080;
         internal const uint WAIT_FAILED = 0xFFFFFFFF;
 
         internal const uint QS_KEY = 0x0001;
@@ -57,6 +58,15 @@ namespace osu.Framework.Platform.Windows.Native
 
         [DllImport("kernel32.dll")]
         internal static extern bool WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+        [DllImport("kernel32.dll")]
+        internal static extern unsafe uint WaitForMultipleObjects(uint nCount, IntPtr* lpHandles, bool bWaitAll, uint dwMilliseconds);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        internal static extern IntPtr CreateEvent(IntPtr lpEventAttributes, bool bManualReset, bool bInitialState, string? lpName);
+
+        [DllImport("kernel32.dll")]
+        internal static extern bool SetEvent(IntPtr hEvent);
 
         [DllImport("user32.dll")]
         internal static extern uint MsgWaitForMultipleObjectsEx(uint nCount, in IntPtr pHandles, uint dwMilliseconds, uint dwWakeMask, uint dwFlags);
