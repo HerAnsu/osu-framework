@@ -2,13 +2,17 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
+using osu.Framework.Development;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Effects;
+using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Input;
 using osu.Framework.Input.Events;
+using osu.Framework.Input.StateChanges;
+using osu.Framework.Platform;
 using osuTK;
 using osuTK.Graphics;
 
@@ -21,6 +25,9 @@ namespace osu.Framework.Graphics.Cursor
         private TouchLongPressFeedback longPressFeedback = null!;
 
         private InputManager inputManager = null!;
+
+        [Resolved(canBeNull: true)]
+        private GameHost? host { get; set; }
 
         public CursorContainer()
         {
@@ -35,7 +42,7 @@ namespace osu.Framework.Graphics.Cursor
         [BackgroundDependencyLoader]
         private void load()
         {
-            Add(ActiveCursor);
+            Add(new LateLatchCursorWrapper(this) { Child = ActiveCursor });
             Add(longPressFeedback = CreateLongPressFeedback());
         }
 
@@ -92,6 +99,171 @@ namespace osu.Framework.Graphics.Cursor
             {
                 inputManager.TouchLongPressBegan -= onLongPressBegan;
                 inputManager.TouchLongPressCancelled -= longPressFeedback.CancelAnimation;
+            }
+        }
+
+        internal bool TryGetLateLatchContext(out LiveCursorTracker? tracker, out Vector2 bakedScreenPosition)
+        {
+            if (ThreadSafety.ExecutionMode != ExecutionMode.MultiThreaded
+                || host == null
+                || !host.IsActive.Value
+                || inputManager == null
+                || inputManager.CurrentState.Mouse.LastSource is null or ISourcedFromTouch
+                || !tryGetDirectUserInputManager(out UserInputManager? userInputManager))
+            {
+                tracker = null;
+                bakedScreenPosition = Vector2.Zero;
+                return false;
+            }
+
+            bakedScreenPosition = ToScreenSpace(ActiveCursor.Position);
+
+            // Guard against synthetic cursor movement (e.g. replays, autopilot, or mid-resize desync):
+            // only late-latch when ActiveCursor is currently tracking the live UserInputManager cursor position.
+            if (Vector2.DistanceSquared(bakedScreenPosition, userInputManager!.CurrentState.Mouse.Position) > 0.01f)
+            {
+                tracker = null;
+                bakedScreenPosition = Vector2.Zero;
+                return false;
+            }
+
+            tracker = host.LiveCursor;
+            return true;
+        }
+
+        private bool tryGetDirectUserInputManager(out UserInputManager? userInputManager)
+        {
+            InputManager? current = inputManager;
+
+            while (current != null)
+            {
+                if (current is UserInputManager root)
+                {
+                    userInputManager = root;
+                    return true;
+                }
+
+                if (current is PassThroughInputManager passThrough && passThrough.UseParentInput)
+                {
+                    current = passThrough.ParentInputManager;
+                    continue;
+                }
+
+                break;
+            }
+
+            userInputManager = null;
+            return false;
+        }
+
+        private partial class LateLatchCursorWrapper : Container
+        {
+            private readonly CursorContainer owner;
+
+            public LateLatchCursorWrapper(CursorContainer owner)
+            {
+                this.owner = owner;
+                RelativeSizeAxes = Axes.Both;
+            }
+
+            public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => false;
+
+            protected override void Update()
+            {
+                base.Update();
+                Invalidate(Invalidation.DrawNode);
+            }
+
+            protected override DrawNode CreateDrawNode() => new LateLatchCursorDrawNode(this);
+
+            private class LateLatchCursorDrawNode : CompositeDrawableDrawNode
+            {
+                private new LateLatchCursorWrapper Source => (LateLatchCursorWrapper)base.Source;
+
+                private LiveCursorTracker? liveCursor;
+                private Vector2 bakedScreenPosition;
+
+                private bool hasOpaqueLatchedDelta;
+                private Vector2 opaqueLatchedDelta;
+
+                public LateLatchCursorDrawNode(LateLatchCursorWrapper source)
+                    : base(source)
+                {
+                }
+
+                public override void ApplyState()
+                {
+                    base.ApplyState();
+
+                    if (Source.owner.TryGetLateLatchContext(out LiveCursorTracker? tracker, out Vector2 screenPosition))
+                    {
+                        liveCursor = tracker;
+                        bakedScreenPosition = screenPosition;
+                    }
+                    else
+                    {
+                        liveCursor = null;
+                    }
+                }
+
+                protected override void DrawOpaqueInterior(IRenderer renderer)
+                {
+                    hasOpaqueLatchedDelta = false;
+
+                    if (liveCursor != null
+                        && renderer is Renderer r
+                        && r.UsingBackbuffer
+                        && liveCursor.TryGetPosition(out Vector2 livePosition))
+                    {
+                        Vector2 delta = livePosition - bakedScreenPosition;
+
+                        if (delta != Vector2.Zero)
+                        {
+                            float depthBefore = renderer.BackbufferDepth;
+
+                            r.PushScreenSpaceTranslation(delta);
+                            base.DrawOpaqueInterior(renderer);
+                            r.PopScreenSpaceTranslation();
+
+                            // If ActiveCursor wrote opaque depth in the front pass, reuse the exact same delta in the back pass
+                            // so depth testing matches pixel-for-pixel. Otherwise, re-latch an even fresher position in Draw().
+                            if (renderer.BackbufferDepth != depthBefore)
+                            {
+                                hasOpaqueLatchedDelta = true;
+                                opaqueLatchedDelta = delta;
+                            }
+
+                            return;
+                        }
+                    }
+
+                    base.DrawOpaqueInterior(renderer);
+                }
+
+                protected override void Draw(IRenderer renderer)
+                {
+                    if (liveCursor != null && renderer is Renderer r && r.UsingBackbuffer)
+                    {
+                        Vector2 delta;
+
+                        if (hasOpaqueLatchedDelta)
+                            delta = opaqueLatchedDelta;
+                        else if (liveCursor.TryGetPosition(out Vector2 livePosition))
+                            delta = livePosition - bakedScreenPosition;
+                        else
+                            delta = Vector2.Zero;
+
+                        if (delta != Vector2.Zero)
+                        {
+                            r.PushScreenSpaceTranslation(delta);
+                            base.Draw(renderer);
+                            r.PopScreenSpaceTranslation();
+                            return;
+                        }
+                    }
+
+                    base.Draw(renderer);
+                }
             }
         }
 

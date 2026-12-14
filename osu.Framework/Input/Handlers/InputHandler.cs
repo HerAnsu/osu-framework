@@ -33,6 +33,7 @@ namespace osu.Framework.Input.Handlers
 
         private bool isInitialized;
         private Action urgentInputSignal;
+        private LiveCursorTracker liveCursor;
 
         /// <summary>
         /// Used to initialize resources specific to this InputHandler. It gets called once.
@@ -44,6 +45,7 @@ namespace osu.Framework.Input.Handlers
                 throw new InvalidOperationException($"{nameof(Initialize)} was run more than once");
 
             urgentInputSignal = host != null ? host.SignalUrgentInput : null;
+            liveCursor = host?.LiveCursor;
             isInitialized = true;
             return true;
         }
@@ -64,6 +66,14 @@ namespace osu.Framework.Input.Handlers
         protected void EnqueueInput(IInput input, bool isUrgent = false)
         {
             PendingInputs.Enqueue(input);
+
+            if (liveCursor != null)
+            {
+                if (input is MousePositionAbsoluteInput absolute && input is not ISourcedFromTouch)
+                    liveCursor.RecordAbsolute(this, absolute.Position);
+                else if (input is MousePositionRelativeInput relative)
+                    liveCursor.RecordRelative(this, relative.Delta);
+            }
 
             if (isUrgent)
                 urgentInputSignal?.Invoke();

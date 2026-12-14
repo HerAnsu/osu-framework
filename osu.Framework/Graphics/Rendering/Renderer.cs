@@ -122,6 +122,8 @@ namespace osu.Framework.Graphics.Rendering
         private readonly List<IVertexBatch> batchResetList = new List<IVertexBatch>();
         private readonly Stack<RectangleI> viewportStack = new Stack<RectangleI>();
         private readonly Stack<Matrix4> projectionMatrixStack = new Stack<Matrix4>();
+        private readonly Stack<Vector2> screenSpaceTranslationStack = new Stack<Vector2>();
+        internal Vector2 ScreenSpaceTranslation { get; private set; }
         private readonly Stack<MaskingInfo> maskingStack = new Stack<MaskingInfo>();
         private readonly Stack<RectangleI> scissorRectStack = new Stack<RectangleI>();
         private readonly Stack<DepthInfo> depthStack = new Stack<DepthInfo>();
@@ -235,6 +237,8 @@ namespace osu.Framework.Graphics.Rendering
             boundGlobalUniformBuffer = null;
             viewportStack.Clear();
             projectionMatrixStack.Clear();
+            screenSpaceTranslationStack.Clear();
+            ScreenSpaceTranslation = Vector2.Zero;
             maskingStack.Clear();
             scissorRectStack.Clear();
             frameBufferStack.Clear();
@@ -606,6 +610,21 @@ namespace osu.Framework.Graphics.Rendering
             setProjectionMatrix(projectionMatrixStack.Peek());
         }
 
+        internal void PushScreenSpaceTranslation(Vector2 offset)
+        {
+            screenSpaceTranslationStack.Push(ScreenSpaceTranslation);
+            ScreenSpaceTranslation += offset;
+            PushProjectionMatrix(Matrix4.CreateTranslation(offset.X, offset.Y, 0) * ProjectionMatrix);
+        }
+
+        internal void PopScreenSpaceTranslation()
+        {
+            Trace.Assert(screenSpaceTranslationStack.Count > 0);
+
+            ScreenSpaceTranslation = screenSpaceTranslationStack.Pop();
+            PopProjectionMatrix();
+        }
+
         private void setProjectionMatrix(Matrix4 matrix)
         {
             if (ProjectionMatrix == matrix)
@@ -648,14 +667,19 @@ namespace osu.Framework.Graphics.Rendering
                 Vector2 projectionScale = new Vector2(ProjectionMatrix.Row0.X / 2, -ProjectionMatrix.Row1.Y / 2);
                 Vector2 viewportScale = Vector2.Multiply(Viewport.Size, projectionScale);
 
-                Vector2 location = (maskingInfo.ScreenSpaceAABB.Location - ScissorOffset) * viewportScale;
+                Vector2 location = (maskingInfo.ScreenSpaceAABB.Location + ScreenSpaceTranslation - ScissorOffset) * viewportScale;
                 Vector2 size = maskingInfo.ScreenSpaceAABB.Size * viewportScale;
 
-                RectangleI actualRect = new RectangleI(
-                    (int)Math.Floor(location.X),
-                    (int)Math.Floor(location.Y),
-                    (int)Math.Ceiling(size.X),
-                    (int)Math.Ceiling(size.Y));
+                int left = (int)Math.Floor(location.X);
+                int top = (int)Math.Floor(location.Y);
+                int width = ScreenSpaceTranslation != Vector2.Zero
+                    ? (int)Math.Ceiling(location.X + size.X) - left
+                    : (int)Math.Ceiling(size.X);
+                int height = ScreenSpaceTranslation != Vector2.Zero
+                    ? (int)Math.Ceiling(location.Y + size.Y) - top
+                    : (int)Math.Ceiling(size.Y);
+
+                RectangleI actualRect = new RectangleI(left, top, width, height);
 
                 PushScissor(overwritePreviousScissor ? actualRect : RectangleI.Intersect(scissorRectStack.Peek(), actualRect));
             }

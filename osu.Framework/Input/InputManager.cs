@@ -566,6 +566,8 @@ namespace osu.Framework.Input
 
         private InputHandler mouseSource;
 
+        internal InputHandler MouseSource => mouseSource;
+
         private double mouseSourceDebounceTimeRemaining;
 
         private double lastPendingInputRetrievalTime;

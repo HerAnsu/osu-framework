@@ -31,6 +31,26 @@ namespace osu.Framework.Input
             UseParentInput = false;
         }
 
+        protected override void Update()
+        {
+            long capturedSequence = Host.LiveCursor.CaptureSequence();
+
+            base.Update();
+
+            if (CurrentState.Mouse.LastSource != null && CurrentState.Mouse.LastSource is not ISourcedFromTouch)
+            {
+                RectangleF? confineRect = null;
+
+                if (Host.Window != null && Host.Window.CursorState.HasFlagFast(CursorState.Confined))
+                {
+                    var clientSize = Host.Window.ClientSize;
+                    confineRect = Host.Window.CursorConfineRect ?? new RectangleF(0, 0, clientSize.Width, clientSize.Height);
+                }
+
+                Host.LiveCursor.SyncFromUpdate(MouseSource, CurrentState.Mouse.Position, capturedSequence, confineRect);
+            }
+        }
+
         public override void HandleInputStateChange(InputStateChangeEvent inputStateChange)
         {
             switch (inputStateChange)

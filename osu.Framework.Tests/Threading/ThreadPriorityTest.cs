@@ -47,6 +47,13 @@ namespace osu.Framework.Tests.Threading
                     audioThread.Initialize(true);
                     Assert.That(Thread.CurrentThread.Priority, Is.EqualTo(ThreadPriority.AboveNormal));
                     audioThread.Exit();
+
+                    Thread.CurrentThread.Priority = originalPriority;
+
+                    var drawThread = new DrawThread(static () => { }, null!);
+                    drawThread.Initialize(true);
+                    Assert.That(Thread.CurrentThread.Priority, Is.EqualTo(ThreadPriority.AboveNormal));
+                    drawThread.Exit();
                 }
                 finally
                 {

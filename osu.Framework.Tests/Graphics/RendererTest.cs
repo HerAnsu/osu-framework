@@ -136,6 +136,53 @@ namespace osu.Framework.Tests.Graphics
             Assert.DoesNotThrow(node.ApplyState);
         }
 
+        [Test]
+        public void TestPushAndPopScreenSpaceTranslationShiftsProjectionAndMaskingScissor()
+        {
+            var renderer = new TrackingRenderer();
+            ((IRenderer)renderer).Initialise(new TestGraphicsSurface());
+
+            renderer.BeginFrame(new Vector2(800, 600));
+
+            Matrix4 baseProjection = renderer.ProjectionMatrix;
+            var offset = new Vector2(12.5f, -7.25f);
+
+            renderer.PushScreenSpaceTranslation(offset);
+
+            Assert.That(renderer.ScreenSpaceTranslation, Is.EqualTo(offset));
+
+            // Shifting projection by +offset must map vertex P to the same clip-space point as (P + offset) under baseProjection.
+            var bakedPoint = new Vector4(100f, 200f, 0f, 1f);
+            var shiftedPoint = new Vector4(100f + offset.X, 200f + offset.Y, 0f, 1f);
+            Vector4 actualClip = bakedPoint * renderer.ProjectionMatrix;
+            Vector4 expectedClip = shiftedPoint * baseProjection;
+            Assert.That(actualClip.X, Is.EqualTo(expectedClip.X).Within(1e-6f));
+            Assert.That(actualClip.Y, Is.EqualTo(expectedClip.Y).Within(1e-6f));
+            Assert.That(actualClip.Z, Is.EqualTo(expectedClip.Z).Within(1e-6f));
+            Assert.That(actualClip.W, Is.EqualTo(expectedClip.W).Within(1e-6f));
+
+            // Pushing MaskingInfo must shift the scissor rect by the exact fractional screen-space translation.
+            renderer.PushMaskingInfo(new MaskingInfo
+            {
+                ScreenSpaceAABB = new RectangleI(100, 200, 30, 30),
+                MaskingRect = new RectangleF(0, 0, 30, 30),
+                ToMaskingSpace = Matrix3.Identity,
+                BlendRange = 1,
+                AlphaExponent = 1,
+            });
+
+            // Floor(112.5)=112, Ceiling(142.5)-112=31; Floor(192.75)=192, Ceiling(222.75)-192=31
+            Assert.That(renderer.Scissor, Is.EqualTo(new RectangleI(112, 192, 31, 31)));
+
+            renderer.PopMaskingInfo();
+            renderer.PopScreenSpaceTranslation();
+
+            Assert.That(renderer.ScreenSpaceTranslation, Is.EqualTo(Vector2.Zero));
+            Assert.That(renderer.ProjectionMatrix, Is.EqualTo(baseProjection));
+
+            renderer.FinishFrame();
+        }
+
         private class TestGraphicsSurface : IGraphicsSurface
         {
             public IntPtr WindowHandle => IntPtr.Zero;

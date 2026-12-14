@@ -48,6 +48,8 @@ namespace osu.Framework.Input
 
         private InputManager? parentInputManager;
 
+        internal InputManager? ParentInputManager => parentInputManager;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();

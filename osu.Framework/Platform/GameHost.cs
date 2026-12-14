@@ -506,8 +506,11 @@ namespace osu.Framework.Platform
 
             // Do *not* allow tearing when VRR enabled, not even in fullscreen via mechanisms like FifoRelaxed, to ensure we can pace
             // the monitor's refresh cycle correctly.
+            // On Windows, DXGI Flip Model also supports tearing in borderless fullscreen when VSync is disabled, avoiding DWM composition latency.
             bool isVrr = frameSyncMode.Value == FrameSync.VSyncVRR;
-            Renderer.AllowTearing = windowMode.Value == WindowMode.Fullscreen && !isVrr;
+            Renderer.AllowTearing = (windowMode.Value == WindowMode.Fullscreen
+                                     || (RuntimeInfo.OS == RuntimeInfo.Platform.Windows && windowMode.Value == WindowMode.Borderless))
+                                    && !isVrr;
 
             TripleBuffer<DrawNode>.Buffer buffer;
 
@@ -1329,6 +1332,8 @@ namespace osu.Framework.Platform
         /// and (more) stutter-free.
         /// </summary>
         private const int maximum_sane_fps = GameThread.DEFAULT_ACTIVE_HZ;
+
+        internal readonly LiveCursorTracker LiveCursor = new LiveCursorTracker();
 
         internal void SignalUrgentInput() => UpdateThread?.Clock.SignalWake();
 
