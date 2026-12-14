@@ -451,6 +451,8 @@ namespace osu.Framework.Input
         internal override bool BuildPositionalInputQueue(Vector2 screenSpacePos, List<Drawable> queue) => false;
 
         private bool hoverEventsUpdated;
+        private bool isApplyingPendingInputs;
+        private bool pendingHoverUpdate;
 
         private readonly List<Drawable> highFrequencyDrawables = new List<Drawable>();
 
@@ -465,14 +467,33 @@ namespace osu.Framework.Input
             positionalInputQueue.Clear();
 
             hoverEventsUpdated = false;
+            pendingHoverUpdate = false;
 
             var pendingInputs = GetPendingInputs();
 
             if (pendingInputs.Count > 0)
+            {
                 lastMouseMove = null;
+                isApplyingPendingInputs = true;
 
-            foreach (var result in pendingInputs)
-                result.Apply(CurrentState, this);
+                try
+                {
+                    foreach (var result in pendingInputs)
+                    {
+                        if (pendingHoverUpdate && !(result is MousePositionAbsoluteInput || result is MousePositionRelativeInput))
+                        {
+                            updateHoverEvents(CurrentState);
+                            pendingHoverUpdate = false;
+                        }
+
+                        result.Apply(CurrentState, this);
+                    }
+                }
+                finally
+                {
+                    isApplyingPendingInputs = false;
+                }
+            }
 
             if (CurrentState.Mouse.IsPositionValid)
             {
@@ -500,8 +521,11 @@ namespace osu.Framework.Input
 
             // Other inputs or drawable changes may affect hover even if
             // there were no mouse movements, so it must be updated every frame.
-            if (!hoverEventsUpdated)
+            if (!hoverEventsUpdated || pendingHoverUpdate)
+            {
                 updateHoverEvents(CurrentState);
+                pendingHoverUpdate = false;
+            }
 
             if (FocusedDrawable == null)
                 focusTopMostRequestingDrawable();
@@ -972,7 +996,16 @@ namespace osu.Framework.Input
             foreach (var manager in mouseButtonEventManagers.Values)
                 manager.HandlePositionChange(state, e.LastPosition);
 
-            updateHoverEvents(state);
+            if (isApplyingPendingInputs)
+            {
+                // Defer hover sweep until consecutive mouse moves in the same batch finish (or before any non-move input).
+                hoverEventsUpdated = false;
+                pendingHoverUpdate = true;
+            }
+            else
+            {
+                updateHoverEvents(state);
+            }
         }
 
         protected virtual void HandleMouseScrollChange(MouseScrollChangeEvent e)

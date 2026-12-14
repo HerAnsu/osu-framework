@@ -34,18 +34,37 @@ namespace osu.Framework.Platform.Windows.Native
             }
         }
 
-        public bool Sleep(TimeSpan duration)
+        public bool Sleep(TimeSpan duration) => sleepInternal(duration, wakeOnInput: false, out _);
+
+        internal bool SleepUntilInput(TimeSpan duration, out bool wokenByInput) => sleepInternal(duration, wakeOnInput: true, out wokenByInput);
+
+        private bool sleepInternal(TimeSpan duration, bool wakeOnInput, out bool wokenByInput)
         {
+            wokenByInput = false;
+
             if (waitableTimer == IntPtr.Zero) return false;
 
             // Not sure if we want to fall back to Thread.Sleep on failure here, needs further investigation.
-            if (Execution.SetWaitableTimerEx(waitableTimer, Execution.CreateFileTime(duration), 0, null, 0, IntPtr.Zero, 0))
+            if (!Execution.SetWaitableTimerEx(waitableTimer, Execution.CreateFileTime(duration), 0, null, 0, IntPtr.Zero, 0))
+                return false;
+
+            if (wakeOnInput)
             {
-                Execution.WaitForSingleObject(waitableTimer, Execution.INFINITE);
-                return true;
+                IntPtr timer = waitableTimer;
+                uint result = Execution.MsgWaitForMultipleObjectsEx(1, in timer, Execution.INFINITE, Execution.QS_LOW_LATENCY_INPUT, Execution.MWMO_INPUTAVAILABLE);
+
+                if (result == Execution.WAIT_OBJECT_0 + 1)
+                {
+                    wokenByInput = true;
+                    return true;
+                }
+
+                if (result == Execution.WAIT_OBJECT_0)
+                    return true;
             }
 
-            return false;
+            Execution.WaitForSingleObject(waitableTimer, Execution.INFINITE);
+            return true;
         }
 
         public void Dispose()

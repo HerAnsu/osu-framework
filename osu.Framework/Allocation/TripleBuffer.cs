@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace osu.Framework.Allocation
@@ -21,18 +22,25 @@ namespace osu.Framework.Allocation
         public const int DEFAULT_READ_TIMEOUT = 100;
 
         private const int buffer_count = 3;
+        private const int spin_iterations = 16;
 
         private readonly Buffer[] buffers = new Buffer[buffer_count];
-        private readonly Stopwatch stopwatch = new Stopwatch();
+        private readonly object writeSync = new object();
 
-        private int writeIndex;
-        private int flipIndex = 1;
-        private int readIndex = 2;
+        // Pad each shared index onto its own 64-byte cache line to avoid false sharing between UpdateThread and DrawThread.
+        private PaddedIndex writeIndex;
+        private PaddedIndex flipIndex;
+        private PaddedIndex readIndex;
+        private int readWaiters;
 
         public TripleBuffer()
         {
             for (int i = 0; i < buffer_count; i++)
                 buffers[i] = new Buffer(i, finishUsage);
+
+            writeIndex.Value = 0;
+            flipIndex.Value = 1;
+            readIndex.Value = 2;
         }
 
         /// <summary>
@@ -41,7 +49,7 @@ namespace osu.Framework.Allocation
         /// <returns>The buffer.</returns>
         public Buffer GetForWrite()
         {
-            Buffer usage = buffers[writeIndex];
+            Buffer usage = buffers[writeIndex.Value];
             usage.LastUsage = UsageType.Write;
             return usage;
         }
@@ -53,36 +61,106 @@ namespace osu.Framework.Allocation
         /// <returns>An available buffer to be read, or <c>null</c> if no buffer has been written.</returns>
         public Buffer? GetForRead(int timeout = DEFAULT_READ_TIMEOUT)
         {
-            stopwatch.Restart();
+            if (tryAcquireWriteBuffer(out Buffer? buffer))
+                return buffer;
+
+            if (timeout <= 0)
+                return null;
+
+            var spin = new SpinWait();
+
+            for (int i = 0; i < spin_iterations; i++)
+            {
+                spin.SpinOnce();
+
+                if (tryAcquireWriteBuffer(out buffer))
+                    return buffer;
+            }
+
+            long startTimestamp = Stopwatch.GetTimestamp();
 
             while (true)
             {
-                flip(ref readIndex);
+                lock (writeSync)
+                {
+                    Interlocked.Increment(ref readWaiters);
 
-                if (buffers[readIndex].LastUsage != UsageType.Read)
-                    break;
+                    try
+                    {
+                        while (buffers[Volatile.Read(ref flipIndex.Value)].LastUsage == UsageType.Read)
+                        {
+                            double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                            int remainingMs = (int)Math.Ceiling(timeout - elapsedMs);
 
-                if (timeout == 0 || stopwatch.ElapsedMilliseconds > timeout)
+                            if (remainingMs <= 0)
+                                return null;
+
+                            Monitor.Wait(writeSync, remainingMs);
+                        }
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref readWaiters);
+                    }
+                }
+
+                if (tryAcquireWriteBuffer(out buffer))
+                    return buffer;
+
+                if (Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds >= timeout)
                     return null;
             }
+        }
 
-            Buffer usage = buffers[readIndex];
+        private bool tryAcquireWriteBuffer(out Buffer? buffer)
+        {
+            // Peek without touching flipIndex while idle so we don't generate cross-core cache-line traffic against the writer.
+            if (buffers[Volatile.Read(ref flipIndex.Value)].LastUsage == UsageType.Read)
+            {
+                buffer = null;
+                return false;
+            }
 
-            Debug.Assert(usage.LastUsage == UsageType.Write);
-            usage.LastUsage = UsageType.Read;
+            flip(ref readIndex.Value);
 
-            return usage;
+            Buffer candidate = buffers[readIndex.Value];
+
+            if (candidate.LastUsage == UsageType.Read)
+            {
+                buffer = null;
+                return false;
+            }
+
+            Debug.Assert(candidate.LastUsage == UsageType.Write);
+            candidate.LastUsage = UsageType.Read;
+            buffer = candidate;
+            return true;
         }
 
         private void finishUsage(Buffer usage)
         {
             if (usage.LastUsage == UsageType.Write)
-                flip(ref writeIndex);
+            {
+                flip(ref writeIndex.Value);
+
+                if (Volatile.Read(ref readWaiters) > 0)
+                {
+                    lock (writeSync)
+                        Monitor.PulseAll(writeSync);
+                }
+            }
         }
 
         private void flip(ref int localIndex)
         {
-            localIndex = Interlocked.Exchange(ref flipIndex, localIndex);
+            localIndex = Interlocked.Exchange(ref flipIndex.Value, localIndex);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PaddedIndex
+        {
+            public int Value;
+            private long pad0, pad1, pad2, pad3, pad4, pad5, pad6;
         }
 
         public class Buffer : IDisposable

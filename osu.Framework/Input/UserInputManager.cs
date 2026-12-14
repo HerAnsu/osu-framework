@@ -49,7 +49,8 @@ namespace osu.Framework.Input
                         {
                             cursorConfineRect = Host.Window.CursorConfineRect ?? windowRect;
                         }
-                        else if (mouseOutsideAllDisplays(mouse.Position))
+                        else if ((mouse.Position.X < 0 || mouse.Position.Y < 0 || mouse.Position.X > clientSize.Width - 1 || mouse.Position.Y > clientSize.Height - 1)
+                                 && mouseOutsideAllDisplays(mouse.Position))
                         {
                             // Implicitly confine the cursor to prevent a feedback loop of MouseHandler warping the cursor to an invalid position
                             // and the OS immediately warping it back inside a display.

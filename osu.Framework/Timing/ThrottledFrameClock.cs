@@ -4,9 +4,11 @@
 using System;
 using System.Diagnostics;
 using System.Threading;
+using osu.Framework.Development;
 using osu.Framework.Platform;
 using osu.Framework.Platform.Linux.Native;
 using osu.Framework.Platform.Windows.Native;
+using osu.Framework.Threading;
 
 namespace osu.Framework.Timing
 {
@@ -34,11 +36,12 @@ namespace osu.Framework.Timing
         public double TimeSlept { get; private set; }
 
         private readonly INativeSleep? nativeSleep;
+        private readonly WindowsNativeSleep? windowsNativeSleep;
 
         internal ThrottledFrameClock()
         {
             if (RuntimeInfo.OS == RuntimeInfo.Platform.Windows)
-                nativeSleep = new WindowsNativeSleep();
+                nativeSleep = windowsNativeSleep = new WindowsNativeSleep();
             else if (RuntimeInfo.IsUnix && UnixNativeSleep.Available)
                 nativeSleep = new UnixNativeSleep();
         }
@@ -58,21 +61,40 @@ namespace osu.Framework.Timing
         }
 
         private double accumulatedSleepError;
+        private int consecutiveImmediateInputWakeups;
 
         private void throttle()
         {
             double excessFrameTime = 1000d / MaximumUpdateHz - ElapsedFrameTime;
 
-            TimeSlept = sleepAndUpdateCurrent(Math.Max(0, excessFrameTime + accumulatedSleepError));
+            bool wakeOnInput = windowsNativeSleep != null
+                               && ThreadSafety.IsInputThread
+                               && ThreadSafety.ExecutionMode == ExecutionMode.MultiThreaded
+                               && MaximumUpdateHz > GameThread.DEFAULT_INACTIVE_HZ
+                               && consecutiveImmediateInputWakeups <= 8;
 
-            accumulatedSleepError += excessFrameTime - TimeSlept;
+            TimeSlept = sleepAndUpdateCurrent(Math.Max(0, excessFrameTime + accumulatedSleepError), wakeOnInput, out bool wokenByInput);
 
-            // Never allow the sleep error to become too negative and induce too many catch-up frames
-            accumulatedSleepError = Math.Max(-1000 / 30.0, accumulatedSleepError);
+            if (wokenByInput)
+            {
+                consecutiveImmediateInputWakeups = TimeSlept < 0.02 ? consecutiveImmediateInputWakeups + 1 : 0;
+                // Do not carry positive sleep debt from an input-triggered early wake into subsequent idle frames.
+                accumulatedSleepError = Math.Min(accumulatedSleepError, 0);
+            }
+            else
+            {
+                consecutiveImmediateInputWakeups = 0;
+                accumulatedSleepError += excessFrameTime - TimeSlept;
+
+                // Never allow the sleep error to become too negative and induce too many catch-up frames
+                accumulatedSleepError = Math.Max(-1000 / 30.0, accumulatedSleepError);
+            }
         }
 
-        private double sleepAndUpdateCurrent(double milliseconds)
+        private double sleepAndUpdateCurrent(double milliseconds, bool wakeOnInput, out bool wokenByInput)
         {
+            wokenByInput = false;
+
             // By returning here, in cases where the game is not keeping up, we don't yield.
             // Not 100% sure if we want to do this, but let's give it a try.
             if (milliseconds <= 0)
@@ -82,7 +104,12 @@ namespace osu.Framework.Timing
 
             TimeSpan timeSpan = TimeSpan.FromMilliseconds(milliseconds);
 
-            if (nativeSleep?.Sleep(timeSpan) != true)
+            if (wakeOnInput && windowsNativeSleep != null)
+            {
+                if (!windowsNativeSleep.SleepUntilInput(timeSpan, out wokenByInput))
+                    Thread.Sleep(timeSpan);
+            }
+            else if (nativeSleep?.Sleep(timeSpan) != true)
                 Thread.Sleep(timeSpan);
 
             return (CurrentTime = SourceTime) - before;

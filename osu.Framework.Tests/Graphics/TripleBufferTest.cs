@@ -36,6 +36,26 @@ namespace osu.Framework.Tests.Graphics
         }
 
         [Test]
+        public void TestZeroTimeoutReturnsNullWhenEmptyAndReadsWhenWritten()
+        {
+            var tripleBuffer = new TripleBuffer<TestObject>();
+
+            using (var empty = tripleBuffer.GetForRead(0))
+                Assert.That(empty, Is.Null);
+
+            var expected = new TestObject(42);
+
+            using (var write = tripleBuffer.GetForWrite())
+                write.Object = expected;
+
+            using (var ready = tripleBuffer.GetForRead(0))
+                Assert.That(ready?.Object, Is.EqualTo(expected));
+
+            using (var exhausted = tripleBuffer.GetForRead(0))
+                Assert.That(exhausted, Is.Null);
+        }
+
+        [Test]
         public void TestSameBufferIsNotWrittenTwiceInRowNoContestation()
         {
             var tripleBuffer = createWithIDsMatchingIndices();

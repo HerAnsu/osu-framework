@@ -137,6 +137,43 @@ namespace osu.Framework.Tests.Input
             AddAssert("receptor did not receive drag start", () => !receptor.DragStartReceived);
         }
 
+        /// <summary>
+        /// Tests that deferring hover updates across consecutive mouse moves still delivers every move event
+        /// and updates hover state before a subsequent mouse press in the same frame.
+        /// </summary>
+        [Test]
+        public void TestMultipleMovesAndPressInSameFrame()
+        {
+            InputReceptor receptor = null;
+            bool hoveredDuringMouseDown = false;
+            int hoverCount = 0;
+            int mouseMoveCount = 0;
+
+            AddStep("create receptor", () =>
+            {
+                Child = receptor = new InputReceptor
+                {
+                    Size = new Vector2(100),
+                    OnHoverAction = () => hoverCount++,
+                    OnMouseMoveAction = () => mouseMoveCount++,
+                    OnMouseDownAction = r => hoveredDuringMouseDown = r.IsHovered,
+                };
+            });
+
+            AddStep("move outside then inside and press in one step", () =>
+            {
+                Vector2 inside = receptor.ToScreenSpace(receptor.LayoutRectangle.Centre);
+                InputManager.MoveMouseTo(inside + new Vector2(200));
+                InputManager.MoveMouseTo(inside + new Vector2(210));
+                InputManager.MoveMouseTo(inside + new Vector2(10));
+                InputManager.MoveMouseTo(inside);
+                InputManager.PressButton(MouseButton.Left);
+            });
+
+            AddAssert("every move inside receptor received", () => mouseMoveCount == 2);
+            AddAssert("hover flushed once before press", () => hoveredDuringMouseDown && hoverCount == 1 && receptor.IsHovered);
+        }
+
         private partial class InputReceptor : Box
         {
             public bool ClickReceived { get; set; }
@@ -144,6 +181,27 @@ namespace osu.Framework.Tests.Input
             public bool DragStartReceived { get; set; }
 
             public Func<bool> Click;
+            public Action OnHoverAction;
+            public Action OnMouseMoveAction;
+            public Action<InputReceptor> OnMouseDownAction;
+
+            protected override bool OnHover(HoverEvent e)
+            {
+                OnHoverAction?.Invoke();
+                return base.OnHover(e);
+            }
+
+            protected override bool OnMouseMove(MouseMoveEvent e)
+            {
+                OnMouseMoveAction?.Invoke();
+                return base.OnMouseMove(e);
+            }
+
+            protected override bool OnMouseDown(MouseDownEvent e)
+            {
+                OnMouseDownAction?.Invoke(this);
+                return base.OnMouseDown(e);
+            }
 
             protected override bool OnClick(ClickEvent e)
             {
