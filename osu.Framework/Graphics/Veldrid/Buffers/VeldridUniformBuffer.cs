@@ -33,6 +33,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         private readonly List<VeldridUniformBufferStorage<TData>> storages = new List<VeldridUniformBufferStorage<TData>>();
         private int currentStorageIndex;
         private bool hasPendingData;
+        private bool registeredForReset;
         private TData data;
 
         private readonly VeldridRenderer renderer;
@@ -53,7 +54,11 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
                 data = value;
                 hasPendingData = true;
 
-                renderer.RegisterUniformBufferForReset(this);
+                if (!registeredForReset)
+                {
+                    registeredForReset = true;
+                    renderer.RegisterUniformBufferForReset(this);
+                }
             }
         }
 
@@ -100,6 +105,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             currentStorageIndex = 0;
             data = default;
             hasPendingData = false;
+            registeredForReset = false;
         }
 
         ~VeldridUniformBuffer()

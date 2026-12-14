@@ -15,7 +15,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers.Staging
     {
         private readonly VeldridRenderer renderer;
         private readonly DeviceBuffer stagingBuffer;
-        private MappedResource? stagingBufferMap;
+        private unsafe T* mappedPointer;
 
         public PersistentStagingBuffer(VeldridRenderer renderer, uint count)
         {
@@ -39,12 +39,12 @@ namespace osu.Framework.Graphics.Veldrid.Buffers.Staging
         {
             get
             {
-                if (stagingBufferMap is not MappedResource map)
-                    stagingBufferMap = map = renderer.Device.Map(stagingBuffer, MapMode.ReadWrite);
-
                 unsafe
                 {
-                    return new Span<T>(map.Data.ToPointer(), (int)Count);
+                    if (mappedPointer == null)
+                        mappedPointer = (T*)renderer.Device.Map(stagingBuffer, MapMode.ReadWrite).Data.ToPointer();
+
+                    return new Span<T>(mappedPointer, (int)Count);
                 }
             }
         }
@@ -63,11 +63,14 @@ namespace osu.Framework.Graphics.Veldrid.Buffers.Staging
 
         private void unmap()
         {
-            if (stagingBufferMap == null)
-                return;
+            unsafe
+            {
+                if (mappedPointer == null)
+                    return;
 
-            renderer.Device.Unmap(stagingBuffer);
-            stagingBufferMap = null;
+                renderer.Device.Unmap(stagingBuffer);
+                mappedPointer = null;
+            }
         }
 
         public void Dispose()

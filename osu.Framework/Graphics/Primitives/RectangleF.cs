@@ -349,6 +349,12 @@ namespace osu.Framework.Graphics.Primitives
             float distX = Math.Max(0.0f, Math.Max(localSpacePos.X - Right, Left - localSpacePos.X));
             float distY = Math.Max(0.0f, Math.Max(localSpacePos.Y - Bottom, Top - localSpacePos.Y));
 
+            if (distX == 0.0f && distY == 0.0f)
+                return 0.0f;
+
+            if (exponent == 2.0f)
+                return distX * distX + distY * distY;
+
             return MathF.Pow(distX, exponent) + MathF.Pow(distY, exponent);
         }
 

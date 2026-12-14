@@ -1414,7 +1414,13 @@ namespace osu.Framework.Graphics.Containers
             if (cRadius == 0.0f)
                 return base.Contains(screenSpacePos);
 
-            return DrawRectangle.Shrink(cRadius).DistanceExponentiated(ToLocalSpace(screenSpacePos), cExponent) <= Math.Pow(cRadius, cExponent);
+            RectangleF shrunk = DrawRectangle.Shrink(cRadius);
+            Vector2 localPos = ToLocalSpace(screenSpacePos);
+
+            if (cExponent == 2.0f)
+                return shrunk.DistanceSquared(localPos) <= cRadius * cRadius;
+
+            return shrunk.DistanceExponentiated(localPos, cExponent) <= MathF.Pow(cRadius, cExponent);
         }
 
         /// <summary>

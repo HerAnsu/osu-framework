@@ -49,7 +49,10 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         /// <returns>Whether the vertex changed.</returns>
         public bool SetVertex(int vertexIndex, T vertex)
         {
-            ref var currentVertex = ref getMemory()[vertexIndex];
+            if (stagingBuffer == null || LastUseFrameIndex != renderer.FrameIndex)
+                ensureActiveForFrame();
+
+            ref var currentVertex = ref stagingBuffer!.Data[vertexIndex];
             bool isNewVertex = vertexIndex > lastWrittenVertexIndex || !currentVertex.Equals(vertex);
 
             currentVertex = vertex;
@@ -76,14 +79,14 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
         {
             ThreadSafety.EnsureDrawThread();
 
-            getMemory();
+            ensureActiveForFrame();
             Debug.Assert(stagingBuffer != null);
 
             buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(Size * VeldridVertexUtils<T>.STRIDE), BufferUsage.VertexBuffer | stagingBuffer.CopyTargetUsageFlags));
             memoryLease = NativeMemoryTracker.AddMemory(this, buffer.SizeInBytes);
         }
 
-        private Span<T> getMemory()
+        private void ensureActiveForFrame()
         {
             ThreadSafety.EnsureDrawThread();
 
@@ -94,8 +97,6 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             }
 
             LastUseFrameIndex = renderer.FrameIndex;
-
-            return stagingBuffer!.Data;
         }
 
         ~VeldridVertexBuffer()

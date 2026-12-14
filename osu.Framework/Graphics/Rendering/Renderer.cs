@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using osu.Framework.Development;
 using osu.Framework.Extensions.TypeExtensions;
@@ -758,6 +759,7 @@ namespace osu.Framework.Graphics.Rendering
         /// </para>
         /// </summary>
         /// <param name="batch">The batch.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void SetActiveBatch(IVertexBatch batch)
         {
             if (currentActiveBatch == batch)
