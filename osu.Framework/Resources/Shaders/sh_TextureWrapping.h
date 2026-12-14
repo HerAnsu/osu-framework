@@ -17,14 +17,20 @@ float wrap(float coord, int mode, float rangeMin, float rangeMax)
 
 vec2 wrap(vec2 texCoord, vec4 texRect)
 {
+    if (g_WrapModeS == 0 && g_WrapModeT == 0)
+        return texCoord;
+
     return vec2(wrap(texCoord.x, g_WrapModeS, texRect[0], texRect[2]), wrap(texCoord.y, g_WrapModeT, texRect[1], texRect[3]));
 }
 
 vec4 wrappedSampler(vec2 wrappedCoord, vec4 texRect, texture2D wrapTexture, sampler wrapSampler, float lodBias)
 {
-    if (g_WrapModeS == 2 && (wrappedCoord.x < texRect[0] || wrappedCoord.x > texRect[2]) ||
-        g_WrapModeT == 2 && (wrappedCoord.y < texRect[1] || wrappedCoord.y > texRect[3]))
-        return vec4(0.0);
+    if (g_WrapModeS == 2 || g_WrapModeT == 2)
+    {
+        if (g_WrapModeS == 2 && (wrappedCoord.x < texRect[0] || wrappedCoord.x > texRect[2]) ||
+            g_WrapModeT == 2 && (wrappedCoord.y < texRect[1] || wrappedCoord.y > texRect[3]))
+            return vec4(0.0);
+    }
 
     return texture(sampler2D(wrapTexture, wrapSampler), wrappedCoord, lodBias);
 }

@@ -14,7 +14,8 @@ layout(location = 0) out vec4 o_Colour;
 void main(void)
 {
     highp float hueValue = v_TexCoord.x / (v_TexRect[2] - v_TexRect[0]);
-    o_Colour = getRoundedColor(hsv2rgb(vec4(hueValue, 1, 1, 1)), v_TexCoord);
+    lowp vec3 rgb = clamp(abs(fract(hueValue + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    o_Colour = getRoundedColor(vec4(rgb, 1.0), v_TexCoord);
 }
 
 #endif

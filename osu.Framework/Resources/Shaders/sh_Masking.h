@@ -57,9 +57,14 @@ lowp vec4 getBorderColour()
 
 lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 {
-	if (!g_IsMasking && v_BlendRange == vec2(0.0))
+	if (!g_IsMasking)
 	{
-		return v_Colour * texel;
+		lowp vec4 contentColour = v_Colour * texel;
+		if (v_BlendRange.x <= 0.0 && v_BlendRange.y <= 0.0)
+			return contentColour;
+
+		lowp float edgeAlpha = clamp(1.0 - distanceFromDrawingRect(texCoord), 0.0, 1.0);
+		return vec4(contentColour.rgb, contentColour.a * edgeAlpha);
 	}
 
 	highp float dist = distanceFromRoundedRect(vec2(0.0), g_CornerRadius);
@@ -105,10 +110,13 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 	if (g_AlphaExponent != 1.0 && alphaFactor < 1.0)
 		alphaFactor = pow(alphaFactor, g_AlphaExponent);
 
+	lowp vec4 contentColour = v_Colour * texel;
+
+	if (g_BorderThickness <= 0.0)
+		return vec4(contentColour.rgb, contentColour.a * alphaFactor);
+
 	highp float borderStart = 1.0 + fadeStart - g_BorderThickness;
 	lowp float colourWeight = min(borderStart - dist, 1.0);
-
-	lowp vec4 contentColour = v_Colour * texel;
 
 	if (colourWeight == 1.0)
 		return vec4(contentColour.rgb, contentColour.a * alphaFactor);
