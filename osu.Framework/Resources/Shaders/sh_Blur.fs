@@ -23,22 +23,30 @@ layout(location = 0) out vec4 o_Colour;
 
 lowp vec4 blur(int radius, highp vec2 direction, mediump vec2 texCoord, mediump vec2 texSize, mediump float sigma)
 {
-	mediump float invNegTwoSigmaSq = -0.5 / (sigma * sigma);
+	highp float invNegTwoSigmaSq = -0.5 / (sigma * sigma);
 	highp vec2 stepDir = direction / texSize;
+	highp vec2 stepDir2 = stepDir * 2.0;
+	highp vec2 offset = stepDir * 1.5;
 
-	mediump vec4 sum = texture(sampler2D(m_Texture, m_Sampler), texCoord);
-	mediump float totalFactor = 1.0;
+	// Gaussian recurrence for x_k = 1.5, 3.5, 5.5, ...:
+	// exp(a * (x + 2)^2) = exp(a * x^2) * exp(4a * (x + 1)), with ratio stepping by exp(8a).
+	highp float factor = 2.0 * exp(2.25 * invNegTwoSigmaSq);
+	highp float ratio = exp(10.0 * invNegTwoSigmaSq);
+	highp float ratioStep = exp(8.0 * invNegTwoSigmaSq);
+
+	highp vec4 sum = texture(sampler2D(m_Texture, m_Sampler), texCoord);
+	highp float totalFactor = 1.0;
 
 	for (int i = 2; i <= 200; i += 2)
 	{
-		mediump float x = float(i) - 0.5;
-		mediump float factor = 2.0 * exp(invNegTwoSigmaSq * x * x);
 		totalFactor += 2.0 * factor;
-		highp vec2 offset = stepDir * x;
 		sum += (texture(sampler2D(m_Texture, m_Sampler), texCoord + offset)
 		      + texture(sampler2D(m_Texture, m_Sampler), texCoord - offset)) * factor;
 		if (i >= radius)
 			break;
+		factor *= ratio;
+		ratio *= ratioStep;
+		offset += stepDir2;
 	}
 
 	// this is supposed to be unnecessary with https://github.com/ppy/veldrid-spirv/pull/4,

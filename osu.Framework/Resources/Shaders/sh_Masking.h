@@ -89,11 +89,11 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 		alphaFactor = pow(min(1.0 - innerBlendFactor, 1.0), 1.0 / g_AlphaExponent);
 	}
 
-	dist /= g_MaskingBlendRange;
+	highp float invBlendRange = 1.0 / g_MaskingBlendRange;
+	dist *= invBlendRange;
 
-	// This correction is needed to avoid fading of the alpha value for radii below 1px.
-	highp float radiusCorrection = g_CornerRadius <= 0.0 ? g_MaskingBlendRange : max(0.0, g_MaskingBlendRange - g_CornerRadius);
-	highp float fadeStart = (g_CornerRadius + radiusCorrection) / g_MaskingBlendRange;
+	// Avoid fading of the alpha value for radii below 1px: (r + max(0, b - r)) / b == max(r / b, 1).
+	highp float fadeStart = max(g_CornerRadius * invBlendRange, 1.0);
 	alphaFactor *= min(fadeStart - dist, 1.0);
 
 	if (v_BlendRange.x > 0.0 || v_BlendRange.y > 0.0)
