@@ -174,11 +174,79 @@ namespace osu.Framework.Tests.Input
             AddAssert("hover flushed once before press", () => hoveredDuringMouseDown && hoverCount == 1 && receptor.IsHovered);
         }
 
+        [Test]
+        public void TestLazyClickSkipsReceptorMovedDuringPropagation()
+        {
+            InputReceptor front = null;
+            InputReceptor back = null;
+
+            AddStep("create overlapping receptors", () =>
+            {
+                Children = new Drawable[]
+                {
+                    back = new InputReceptor { Size = new Vector2(100) },
+                    front = new InputReceptor
+                    {
+                        Size = new Vector2(100),
+                        Click = () =>
+                        {
+                            // Moving back outside the cursor before click finishes must prevent it from receiving the click.
+                            back.Position = new Vector2(500);
+                            return false;
+                        }
+                    }
+                };
+            });
+
+            AddStep("click on front", () =>
+            {
+                InputManager.MoveMouseTo(front);
+                InputManager.Click(MouseButton.Left);
+            });
+
+            AddAssert("front clicked and back skipped", () => front.ClickReceived && !back.ClickReceived);
+        }
+
+        [Test]
+        public void TestDragAndStationaryHoverStillDelivered()
+        {
+            InputReceptor receptor = null;
+
+            AddStep("create receptor off cursor", () =>
+            {
+                Child = receptor = new InputReceptor
+                {
+                    Position = new Vector2(250),
+                    Size = new Vector2(100),
+                };
+            });
+
+            AddStep("place mouse over future receptor centre", () => InputManager.MoveMouseTo(receptor.ToScreenSpace(receptor.LayoutRectangle.Centre) - new Vector2(250)));
+            AddAssert("receptor not hovered yet", () => !receptor.IsHovered);
+
+            AddStep("move receptor under stationary cursor", () => receptor.Position = Vector2.Zero);
+            AddAssert("stationary hover detected", () => receptor.IsHovered);
+
+            AddStep("drag across receptor and release", () =>
+            {
+                Vector2 start = receptor.ToScreenSpace(receptor.LayoutRectangle.Centre);
+                InputManager.MoveMouseTo(start);
+                InputManager.PressButton(MouseButton.Left);
+                InputManager.MoveMouseTo(start + new Vector2(20));
+                InputManager.MoveMouseTo(start + new Vector2(40));
+                InputManager.ReleaseButton(MouseButton.Left);
+            });
+
+            AddAssert("drag start, moves, and end received", () => receptor.DragStartReceived && receptor.DragCount == 2 && receptor.DragEndReceived);
+        }
+
         private partial class InputReceptor : Box
         {
             public bool ClickReceived { get; set; }
             public bool DoubleClickReceived { get; set; }
             public bool DragStartReceived { get; set; }
+            public int DragCount { get; set; }
+            public bool DragEndReceived { get; set; }
 
             public Func<bool> Click;
             public Action OnHoverAction;
@@ -219,6 +287,18 @@ namespace osu.Framework.Tests.Input
             {
                 DragStartReceived = true;
                 return true;
+            }
+
+            protected override void OnDrag(DragEvent e)
+            {
+                DragCount++;
+                base.OnDrag(e);
+            }
+
+            protected override void OnDragEnd(DragEndEvent e)
+            {
+                DragEndReceived = true;
+                base.OnDragEnd(e);
             }
         }
     }

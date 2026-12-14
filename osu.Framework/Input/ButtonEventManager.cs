@@ -172,13 +172,31 @@ namespace osu.Framework.Input
             }
 
             if (handledBy != null)
-            {
-                Logger.Log(SuppressLoggingEventInformation(handledBy)
-                    ? $"{e.GetType().Name} handled by {handledBy}."
-                    : $"{e} handled by {handledBy}.", LoggingTarget.Runtime, LogLevel.Debug);
-            }
+                logHandledEvent(handledBy, e);
 
             return handledBy;
+        }
+
+        /// <summary>
+        /// Triggers an event on a single target drawable.
+        /// </summary>
+        /// <param name="target">The target drawable.</param>
+        /// <param name="e">The event.</param>
+        /// <returns><paramref name="target"/> if it handled the event, or null otherwise.</returns>
+        protected Drawable? PropagateButtonEvent(Drawable target, UIEvent e)
+        {
+            if (!target.TriggerEvent(e))
+                return null;
+
+            logHandledEvent(target, e);
+            return target;
+        }
+
+        private void logHandledEvent(Drawable handledBy, UIEvent e)
+        {
+            Logger.Log(SuppressLoggingEventInformation(handledBy)
+                ? $"{e.GetType().Name} handled by {handledBy}."
+                : $"{e} handled by {handledBy}.", LoggingTarget.Runtime, LogLevel.Debug);
         }
 
         /// <summary>

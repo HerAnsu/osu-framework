@@ -495,6 +495,8 @@ namespace osu.Framework.Input
                 }
             }
 
+            bool highFrequencyDispatched = false;
+
             if (CurrentState.Mouse.IsPositionValid)
             {
                 Debug.Assert(highFrequencyDrawables.Count == 0);
@@ -512,18 +514,19 @@ namespace osu.Framework.Input
                     lastMouseMove ??= new MouseMoveEvent(CurrentState);
 
                     PropagateBlockableEvent(highFrequencyDrawables.AsSlimReadOnly(), lastMouseMove);
+                    highFrequencyDispatched = true;
                 }
 
                 highFrequencyDrawables.Clear();
             }
 
-            updateKeyRepeat(CurrentState);
+            bool keyRepeatDispatched = updateKeyRepeat(CurrentState);
 
             // Other inputs or drawable changes may affect hover even if
             // there were no mouse movements, so it must be updated every frame.
             if (!hoverEventsUpdated || pendingHoverUpdate)
             {
-                updateHoverEvents(CurrentState);
+                updateHoverEvents(CurrentState, reusePositionalQueue: CurrentState.Mouse.IsPositionValid && !highFrequencyDispatched && !keyRepeatDispatched);
                 pendingHoverUpdate = false;
             }
 
@@ -536,17 +539,21 @@ namespace osu.Framework.Input
             base.Update();
         }
 
-        private void updateKeyRepeat(InputState state)
+        private bool updateKeyRepeat(InputState state)
         {
-            if (!(keyboardRepeatKey is Key key)) return;
+            if (!(keyboardRepeatKey is Key key)) return false;
 
+            bool repeated = false;
             keyboardRepeatTime -= Time.Elapsed;
 
             while (keyboardRepeatTime < 0)
             {
                 GetButtonEventManagerFor(key).HandleRepeat(state);
                 keyboardRepeatTime += repeat_tick_rate;
+                repeated = true;
             }
+
+            return repeated;
         }
 
         private readonly List<IInput> inputs = new List<IInput>();
@@ -678,7 +685,7 @@ namespace osu.Framework.Input
         /// </summary>
         public virtual bool HandleHoverEvents => true;
 
-        private void updateHoverEvents(InputState state)
+        private void updateHoverEvents(InputState state, bool reusePositionalQueue = false)
         {
             Drawable lastHoverHandledDrawable = hoverHandledDrawable;
             hoverHandledDrawable = null;
@@ -691,8 +698,10 @@ namespace osu.Framework.Input
             // New drawables shouldn't be hovered if the cursor isn't in the window
             if (HandleHoverEvents)
             {
+                var inputQueue = reusePositionalQueue ? positionalInputQueue.AsSlimReadOnly() : PositionalInputQueue;
+
                 // First, we need to construct hoveredDrawables for the current frame
-                foreach (Drawable d in PositionalInputQueue)
+                foreach (Drawable d in inputQueue)
                 {
                     hoveredDrawables.Add(d);
                     lastHoveredDrawables.Remove(d);

@@ -53,9 +53,55 @@ namespace osu.Framework.Tests.Input
             AddAssert("receptor did not receive touch move", () => !receptor.TouchMoveReceived);
         }
 
+        [Test]
+        public void TestTouchMoveAndPassThroughReleaseSync()
+        {
+            PassThroughInputManager passThrough = null;
+            InputReceptor receptor = null;
+            Vector2 startPosition = Vector2.Zero;
+
+            AddStep("create hierarchy", () =>
+            {
+                Child = passThrough = new PassThroughInputManager
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = receptor = new InputReceptor { Size = new Vector2(200) }
+                };
+            });
+
+            AddStep("begin two touches", () =>
+            {
+                startPosition = receptor.ToScreenSpace(receptor.LayoutRectangle.Centre);
+                InputManager.BeginTouch(new Touch(TouchSource.Touch1, startPosition));
+                InputManager.BeginTouch(new Touch(TouchSource.Touch2, startPosition + new Vector2(5)));
+            });
+
+            AddStep("move first touch", () => InputManager.MoveTouchTo(new Touch(TouchSource.Touch1, startPosition + new Vector2(15))));
+
+            AddAssert("touch move received and both touches active in pass-through", () =>
+                receptor.TouchMoveReceived
+                && passThrough.CurrentState.Touch.IsActive(TouchSource.Touch1)
+                && passThrough.CurrentState.Touch.IsActive(TouchSource.Touch2));
+
+            AddStep("detach pass-through and release touches on parent", () =>
+            {
+                passThrough.UseParentInput = false;
+                InputManager.EndTouch(new Touch(TouchSource.Touch1, startPosition + new Vector2(15)));
+                InputManager.EndTouch(new Touch(TouchSource.Touch2, startPosition + new Vector2(5)));
+            });
+
+            AddStep("re-enable pass-through sync", () => passThrough.UseParentInput = true);
+
+            AddAssert("both deactivated touches synced as released", () =>
+                !passThrough.CurrentState.Touch.IsActive(TouchSource.Touch1)
+                && !passThrough.CurrentState.Touch.IsActive(TouchSource.Touch2));
+        }
+
         private partial class InputReceptor : Box
         {
             public bool TouchMoveReceived { get; set; }
+
+            protected override bool OnTouchDown(TouchDownEvent e) => true;
 
             protected override void OnTouchMove(TouchMoveEvent e)
             {

@@ -149,9 +149,18 @@ namespace osu.Framework.Input.Handlers.Tablet
                 : pressure > pressThreshold);
         }
 
+        private ulong lastPenButtonsMask;
+        private bool hasLastPenButtons;
+        private ulong lastAuxButtonsMask;
+        private bool hasLastAuxButtons;
+
         private void handleTabletsChanged(object? sender, IEnumerable<TabletReference> tablets)
         {
             device = tablets.Any() ? tabletDriver?.InputDevices.First() : null;
+            lastPenButtonsMask = 0;
+            hasLastPenButtons = false;
+            lastAuxButtonsMask = 0;
+            hasLastAuxButtons = false;
 
             if (device != null)
             {
@@ -258,22 +267,51 @@ namespace osu.Framework.Input.Handlers.Tablet
 
         private void handleTabletReport(ITabletReport tabletReport)
         {
-            int buttonCount = tabletReport.PenButtons.Length;
-            var buttons = new ButtonInputEntry<TabletPenButton>[buttonCount];
-            for (int i = 0; i < buttonCount; i++)
-                buttons[i] = new ButtonInputEntry<TabletPenButton>((TabletPenButton)i, tabletReport.PenButtons[i]);
+            bool[] penButtons = tabletReport.PenButtons;
+            if (!shouldEnqueueButtonReport(penButtons, ref lastPenButtonsMask, ref hasLastPenButtons))
+                return;
 
-            enqueueInput(new TabletPenButtonInput(buttons));
+            var buttons = new ButtonInputEntry<TabletPenButton>[penButtons.Length];
+            for (int i = 0; i < penButtons.Length; i++)
+                buttons[i] = new ButtonInputEntry<TabletPenButton>((TabletPenButton)i, penButtons[i]);
+
+            enqueueInput(new TabletPenButtonInput(buttons), isUrgent: true);
         }
 
         private void handleAuxiliaryReport(IAuxReport auxiliaryReport)
         {
-            int buttonCount = auxiliaryReport.AuxButtons.Length;
-            var buttons = new ButtonInputEntry<TabletAuxiliaryButton>[buttonCount];
-            for (int i = 0; i < buttonCount; i++)
-                buttons[i] = new ButtonInputEntry<TabletAuxiliaryButton>((TabletAuxiliaryButton)i, auxiliaryReport.AuxButtons[i]);
+            bool[] auxButtons = auxiliaryReport.AuxButtons;
+            if (!shouldEnqueueButtonReport(auxButtons, ref lastAuxButtonsMask, ref hasLastAuxButtons))
+                return;
 
-            enqueueInput(new TabletAuxiliaryButtonInput(buttons));
+            var buttons = new ButtonInputEntry<TabletAuxiliaryButton>[auxButtons.Length];
+            for (int i = 0; i < auxButtons.Length; i++)
+                buttons[i] = new ButtonInputEntry<TabletAuxiliaryButton>((TabletAuxiliaryButton)i, auxButtons[i]);
+
+            enqueueInput(new TabletAuxiliaryButtonInput(buttons), isUrgent: true);
+        }
+
+        private static bool shouldEnqueueButtonReport(bool[] buttons, ref ulong lastMask, ref bool hasLast)
+        {
+            if (buttons.Length == 0)
+                return false;
+
+            if (buttons.Length > 64)
+                return true;
+
+            ulong mask = 0;
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if (buttons[i])
+                    mask |= 1UL << i;
+            }
+
+            if (hasLast && mask == lastMask)
+                return false;
+
+            lastMask = mask;
+            hasLast = true;
+            return true;
         }
 
         private void enqueueInput(IInput input, bool isUrgent = false)

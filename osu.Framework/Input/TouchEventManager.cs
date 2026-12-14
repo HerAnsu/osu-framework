@@ -5,7 +5,6 @@
 
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Events;
 using osu.Framework.Input.States;
@@ -25,6 +24,8 @@ namespace osu.Framework.Input
         /// </summary>
         public Drawable HeldDrawable { get; private set; }
 
+        private readonly List<Drawable> touchMoveTargets = new List<Drawable>();
+
         public TouchEventManager(TouchSource source)
             : base(source)
         {
@@ -37,7 +38,23 @@ namespace osu.Framework.Input
 
         private void handleTouchMove(InputState state, Vector2 position, Vector2 lastPosition)
         {
-            PropagateButtonEvent(ButtonDownInputQueue!.Where(d => d.IsRootedAt(InputManager)), new TouchMoveEvent(state, new Touch(Button, position), TouchDownPosition, lastPosition));
+            List<Drawable> buttonDownInputQueue = ButtonDownInputQueue;
+            if (buttonDownInputQueue == null || buttonDownInputQueue.Count == 0)
+                return;
+
+            touchMoveTargets.Clear();
+
+            for (int i = 0; i < buttonDownInputQueue.Count; i++)
+            {
+                Drawable target = buttonDownInputQueue[i];
+                if (target.IsRootedAt(InputManager))
+                    touchMoveTargets.Add(target);
+            }
+
+            if (touchMoveTargets.Count > 0)
+                PropagateButtonEvent(touchMoveTargets, new TouchMoveEvent(state, new Touch(Button, position), TouchDownPosition, lastPosition));
+
+            touchMoveTargets.Clear();
         }
 
         protected override Drawable HandleButtonDown(InputState state, List<Drawable> targets)

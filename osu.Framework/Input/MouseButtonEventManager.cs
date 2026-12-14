@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Extensions.EnumExtensions;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
@@ -82,6 +81,9 @@ namespace osu.Framework.Input
         /// </summary>
         public Drawable? DraggedDrawable { get; protected set; }
 
+        private readonly HashSet<Drawable> clickInputQueueLookup = new HashSet<Drawable>();
+        private readonly List<Drawable> dragStartTargets = new List<Drawable>();
+
         public void HandlePositionChange(InputState state, Vector2 lastPosition)
         {
             if (EnableDrag)
@@ -151,13 +153,54 @@ namespace osu.Framework.Input
         {
             if (targets == null) return;
 
-            // due to the laziness of IEnumerable, .Where check should be done right before it is triggered for the event.
-            var drawables = targets.Intersect(InputQueue)
-                                   .Where(t => t.IsAlive && t.IsPresent && t.ReceivePositionalInputAt(state.Mouse.Position));
-
             InputManager.FocusedDrawableThisClick = null;
 
-            Drawable? clicked = PropagateButtonEvent(drawables, new ClickEvent(state, Button, MouseDownPosition));
+            Drawable? clicked = null;
+
+            if (targets.Count > 0)
+            {
+                clickInputQueueLookup.Clear();
+
+                IEnumerable<Drawable> inputQueue = InputQueue;
+                if (inputQueue is IReadOnlyList<Drawable> inputQueueList)
+                {
+                    for (int i = 0; i < inputQueueList.Count; i++)
+                        clickInputQueueLookup.Add(inputQueueList[i]);
+                }
+                else
+                {
+                    foreach (Drawable d in inputQueue)
+                        clickInputQueueLookup.Add(d);
+                }
+
+                try
+                {
+                    Vector2 mousePosition = state.Mouse.Position;
+                    ClickEvent? clickEvent = null;
+
+                    for (int i = 0; i < targets.Count; i++)
+                    {
+                        Drawable target = targets[i];
+
+                        // Check lazily right before dispatching because earlier click handlers may move or remove subsequent targets.
+                        if (!clickInputQueueLookup.Remove(target) || !target.IsAlive || !target.IsPresent || !target.ReceivePositionalInputAt(mousePosition))
+                            continue;
+
+                        clickEvent ??= new ClickEvent(state, Button, MouseDownPosition);
+
+                        if (PropagateButtonEvent(target, clickEvent) != null)
+                        {
+                            clicked = target;
+                            break;
+                        }
+                    }
+                }
+                finally
+                {
+                    clickInputQueueLookup.Clear();
+                }
+            }
+
             ClickedDrawable.SetTarget(clicked!);
 
             // Focus shall only change if it wasn't explicitly changed during the click (for example, using a button to open a menu).
@@ -181,7 +224,7 @@ namespace osu.Framework.Input
             if (!targets.Contains(clicked))
                 return false;
 
-            return PropagateButtonEvent(new[] { clicked }, new DoubleClickEvent(state, Button, MouseDownPosition)) != null;
+            return PropagateButtonEvent(clicked, new DoubleClickEvent(state, Button, MouseDownPosition)) != null;
         }
 
         private void handleDrag(InputState state, Vector2 lastPosition)
@@ -189,7 +232,7 @@ namespace osu.Framework.Input
             if (DraggedDrawable == null) return;
 
             //Once a drawable is dragged, it remains in a dragged state until the drag is finished.
-            PropagateButtonEvent(new[] { DraggedDrawable }, new DragEvent(state, Button, MouseDownPosition, lastPosition));
+            PropagateButtonEvent(DraggedDrawable, new DragEvent(state, Button, MouseDownPosition, lastPosition));
         }
 
         private void handleDragStart(InputState state)
@@ -201,10 +244,22 @@ namespace osu.Framework.Input
 
             DragStarted = true;
 
-            // also the laziness of IEnumerable here
-            var drawables = ButtonDownInputQueue.AsNonNull().Where(d => d.IsRootedAt(InputManager));
+            List<Drawable> buttonDownInputQueue = ButtonDownInputQueue.AsNonNull();
+            dragStartTargets.Clear();
 
-            var draggable = PropagateButtonEvent(drawables, new DragStartEvent(state, Button, MouseDownPosition));
+            for (int i = 0; i < buttonDownInputQueue.Count; i++)
+            {
+                Drawable target = buttonDownInputQueue[i];
+                if (target.IsRootedAt(InputManager))
+                    dragStartTargets.Add(target);
+            }
+
+            Drawable? draggable = dragStartTargets.Count > 0
+                ? PropagateButtonEvent(dragStartTargets, new DragStartEvent(state, Button, MouseDownPosition))
+                : null;
+
+            dragStartTargets.Clear();
+
             if (draggable != null)
                 handleDragDrawableBegin(draggable);
         }
@@ -238,7 +293,7 @@ namespace osu.Framework.Input
             DraggedDrawable = null;
 
             if (state != null)
-                PropagateButtonEvent(new[] { previousDragged }, new DragEndEvent(state, Button, MouseDownPosition));
+                PropagateButtonEvent(previousDragged, new DragEndEvent(state, Button, MouseDownPosition));
         }
     }
 }

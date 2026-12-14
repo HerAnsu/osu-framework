@@ -51,6 +51,28 @@ namespace osu.Framework.Input.States
 
         public bool HasAnyButtonPressed => pressedButtons.Count > 0;
 
+        internal void CollectReleased(ButtonStates<TButton>? current, List<TButton> released)
+        {
+            released.Clear();
+
+            if (!HasAnyButtonPressed)
+                return;
+
+            if (current == null || !current.HasAnyButtonPressed)
+            {
+                foreach (TButton button in pressedButtons)
+                    released.Add(button);
+
+                return;
+            }
+
+            foreach (TButton button in pressedButtons)
+            {
+                if (!current.pressedButtons.Contains(button))
+                    released.Add(button);
+            }
+        }
+
         /// <summary>
         /// Enumerates the differences between ourselves and a previous <see cref="ButtonStates{TButton}"/>.
         /// </summary>
@@ -66,22 +88,33 @@ namespace osu.Framework.Input.States
             if (!HasAnyButtonPressed)
                 return new ButtonStateDifference(lastButtons.pressedButtons.ToArray(), Array.Empty<TButton>());
 
-            List<TButton> released = new List<TButton>();
-            List<TButton> pressed = new List<TButton>();
+            List<TButton>? released = null;
+            List<TButton>? pressed = null;
 
             foreach (var b in pressedButtons)
             {
                 if (!lastButtons.pressedButtons.Contains(b))
+                {
+                    pressed ??= new List<TButton>();
                     pressed.Add(b);
+                }
             }
 
             foreach (var b in lastButtons.pressedButtons)
             {
                 if (!pressedButtons.Contains(b))
+                {
+                    released ??= new List<TButton>();
                     released.Add(b);
+                }
             }
 
-            return new ButtonStateDifference(released.ToArray(), pressed.ToArray());
+            if (released == null && pressed == null)
+                return ButtonStateDifference.EMPTY;
+
+            return new ButtonStateDifference(
+                released != null ? released.ToArray() : Array.Empty<TButton>(),
+                pressed != null ? pressed.ToArray() : Array.Empty<TButton>());
         }
 
         /// <summary>

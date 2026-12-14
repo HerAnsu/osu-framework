@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using osuTK;
 
 namespace osu.Framework.Input.States
@@ -44,6 +45,27 @@ namespace osu.Framework.Input.States
         /// </summary>
         /// <param name="source">The touch source to check for.</param>
         public bool IsActive(TouchSource source) => ActiveSources.IsPressed(source);
+
+        /// <summary>
+        /// Populates <paramref name="deactivated"/> with touches active in this state that are no longer active in <paramref name="current"/>.
+        /// </summary>
+        internal void CollectDeactivated(TouchState? current, List<TouchSource> sourcesScratch, List<Touch> deactivated)
+        {
+            deactivated.Clear();
+
+            if (!ActiveSources.HasAnyButtonPressed)
+                return;
+
+            ActiveSources.CollectReleased(current?.ActiveSources, sourcesScratch);
+
+            for (int i = 0; i < sourcesScratch.Count; i++)
+            {
+                TouchSource source = sourcesScratch[i];
+                deactivated.Add(new Touch(source, TouchPositions[(int)source]));
+            }
+
+            sourcesScratch.Clear();
+        }
 
         /// <summary>
         /// Enumerates the difference between this state and a <param ref="previous"/> state.

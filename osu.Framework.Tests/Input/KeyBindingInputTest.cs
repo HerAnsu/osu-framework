@@ -60,6 +60,52 @@ namespace osu.Framework.Tests.Input
             AddAssert("receptorBelow received release", () => receptorBelow.ReleasedReceived);
         }
 
+        [Test]
+        public void TestPassThroughReleaseSyncWhenParentReleasesHeldKey()
+        {
+            PassThroughInputManager passThrough = null;
+            InputReceptor receptor = null;
+
+            AddStep("setup", () =>
+            {
+                Child = passThrough = new PassThroughInputManager
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new TestKeyBindingContainer
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Child = receptor = new InputReceptor(true) { Size = new Vector2(100) }
+                    }
+                };
+            });
+
+            AddStep("move mouse and press Up and Down", () =>
+            {
+                InputManager.MoveMouseTo(receptor);
+                InputManager.PressKey(Key.Up);
+                InputManager.PressKey(Key.Down);
+            });
+
+            AddAssert("both keys synced to pass-through and pressed", () =>
+                receptor.PressedReceived
+                && passThrough.CurrentState.Keyboard.Keys.IsPressed(Key.Up)
+                && passThrough.CurrentState.Keyboard.Keys.IsPressed(Key.Down));
+
+            AddStep("release Up while pass-through temporarily ignores parent", () =>
+            {
+                passThrough.UseParentInput = false;
+                InputManager.ReleaseKey(Key.Up);
+                passThrough.UseParentInput = true;
+            });
+
+            AddAssert("Up released while Down remains pressed", () =>
+                receptor.ReleasedReceived
+                && !passThrough.CurrentState.Keyboard.Keys.IsPressed(Key.Up)
+                && passThrough.CurrentState.Keyboard.Keys.IsPressed(Key.Down));
+
+            AddStep("release Down", () => InputManager.ReleaseKey(Key.Down));
+        }
+
         private partial class InputReceptor : Box, IKeyBindingHandler<TestKeyBinding>
         {
             public bool PressedReceived { get; private set; }

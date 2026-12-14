@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Events;
 using osu.Framework.Input.StateChanges;
@@ -227,34 +226,114 @@ namespace osu.Framework.Input
             syncMousePosition();
         }
 
+        private List<MouseButton>? releasedMouseButtons;
+        private List<Key>? releasedKeys;
+        private List<TouchSource>? releasedTouchSources;
+        private List<Touch>? releasedTouches;
+        private List<JoystickButton>? releasedJoystickButtons;
+        private List<MidiKey>? releasedMidiKeys;
+        private List<TabletPenButton>? releasedTabletPenButtons;
+        private List<TabletAuxiliaryButton>? releasedTabletAuxiliaryButtons;
+
         private void syncReleasedInputs()
         {
             if (parentInputManager == null)
                 return;
 
             var parentState = parentInputManager.CurrentState;
-            var mouseDiff = (parentState?.Mouse?.Buttons ?? new ButtonStates<MouseButton>()).EnumerateDifference(CurrentState.Mouse.Buttons);
-            var keyDiff = (parentState?.Keyboard.Keys ?? new ButtonStates<Key>()).EnumerateDifference(CurrentState.Keyboard.Keys);
-            var touchDiff = (parentState?.Touch ?? new TouchState()).EnumerateDifference(CurrentState.Touch);
-            var joyButtonDiff = (parentState?.Joystick?.Buttons ?? new ButtonStates<JoystickButton>()).EnumerateDifference(CurrentState.Joystick.Buttons);
-            var midiDiff = (parentState?.Midi?.Keys ?? new ButtonStates<MidiKey>()).EnumerateDifference(CurrentState.Midi.Keys);
-            var tabletPenDiff = (parentState?.Tablet?.PenButtons ?? new ButtonStates<TabletPenButton>()).EnumerateDifference(CurrentState.Tablet.PenButtons);
-            var tabletAuxiliaryDiff = (parentState?.Tablet?.AuxiliaryButtons ?? new ButtonStates<TabletAuxiliaryButton>()).EnumerateDifference(CurrentState.Tablet.AuxiliaryButtons);
 
-            if (mouseDiff.Released.Length > 0)
-                new MouseButtonInput(mouseDiff.Released.Select(button => new ButtonInputEntry<MouseButton>(button, false))).Apply(CurrentState, this);
-            foreach (var key in keyDiff.Released)
-                new KeyboardKeyInput(key, false).Apply(CurrentState, this);
-            if (touchDiff.deactivated.Length > 0)
-                new TouchInput(touchDiff.deactivated, false).Apply(CurrentState, this);
-            foreach (var button in joyButtonDiff.Released)
-                new JoystickButtonInput(button, false).Apply(CurrentState, this);
-            foreach (var key in midiDiff.Released)
-                new MidiKeyInput(key, parentState?.Midi?.Velocities.GetValueOrDefault(key) ?? 0, false).Apply(CurrentState, this);
-            foreach (var button in tabletPenDiff.Released)
-                new TabletPenButtonInput(button, false).Apply(CurrentState, this);
-            foreach (var button in tabletAuxiliaryDiff.Released)
-                new TabletAuxiliaryButtonInput(button, false).Apply(CurrentState, this);
+            if (CurrentState.Mouse.Buttons.HasAnyButtonPressed)
+            {
+                releasedMouseButtons ??= new List<MouseButton>();
+                CurrentState.Mouse.Buttons.CollectReleased(parentState?.Mouse?.Buttons, releasedMouseButtons);
+
+                if (releasedMouseButtons.Count == 1)
+                {
+                    new MouseButtonInput(releasedMouseButtons[0], false).Apply(CurrentState, this);
+                }
+                else if (releasedMouseButtons.Count > 1)
+                {
+                    var entries = new ButtonInputEntry<MouseButton>[releasedMouseButtons.Count];
+                    for (int i = 0; i < releasedMouseButtons.Count; i++)
+                        entries[i] = new ButtonInputEntry<MouseButton>(releasedMouseButtons[i], false);
+
+                    new MouseButtonInput(entries).Apply(CurrentState, this);
+                }
+
+                releasedMouseButtons.Clear();
+            }
+
+            if (CurrentState.Keyboard.Keys.HasAnyButtonPressed)
+            {
+                releasedKeys ??= new List<Key>();
+                CurrentState.Keyboard.Keys.CollectReleased(parentState?.Keyboard.Keys, releasedKeys);
+
+                for (int i = 0; i < releasedKeys.Count; i++)
+                    new KeyboardKeyInput(releasedKeys[i], false).Apply(CurrentState, this);
+
+                releasedKeys.Clear();
+            }
+
+            if (CurrentState.Touch.ActiveSources.HasAnyButtonPressed)
+            {
+                releasedTouchSources ??= new List<TouchSource>();
+                releasedTouches ??= new List<Touch>();
+                CurrentState.Touch.CollectDeactivated(parentState?.Touch, releasedTouchSources, releasedTouches);
+
+                if (releasedTouches.Count == 1)
+                    new TouchInput(releasedTouches[0], false).Apply(CurrentState, this);
+                else if (releasedTouches.Count > 1)
+                    new TouchInput(releasedTouches.ToArray(), false).Apply(CurrentState, this);
+
+                releasedTouches.Clear();
+            }
+
+            if (CurrentState.Joystick.Buttons.HasAnyButtonPressed)
+            {
+                releasedJoystickButtons ??= new List<JoystickButton>();
+                CurrentState.Joystick.Buttons.CollectReleased(parentState?.Joystick?.Buttons, releasedJoystickButtons);
+
+                for (int i = 0; i < releasedJoystickButtons.Count; i++)
+                    new JoystickButtonInput(releasedJoystickButtons[i], false).Apply(CurrentState, this);
+
+                releasedJoystickButtons.Clear();
+            }
+
+            if (CurrentState.Midi.Keys.HasAnyButtonPressed)
+            {
+                releasedMidiKeys ??= new List<MidiKey>();
+                CurrentState.Midi.Keys.CollectReleased(parentState?.Midi?.Keys, releasedMidiKeys);
+
+                for (int i = 0; i < releasedMidiKeys.Count; i++)
+                {
+                    MidiKey key = releasedMidiKeys[i];
+                    new MidiKeyInput(key, parentState?.Midi?.Velocities.GetValueOrDefault(key) ?? 0, false).Apply(CurrentState, this);
+                }
+
+                releasedMidiKeys.Clear();
+            }
+
+            if (CurrentState.Tablet.PenButtons.HasAnyButtonPressed)
+            {
+                releasedTabletPenButtons ??= new List<TabletPenButton>();
+                CurrentState.Tablet.PenButtons.CollectReleased(parentState?.Tablet?.PenButtons, releasedTabletPenButtons);
+
+                for (int i = 0; i < releasedTabletPenButtons.Count; i++)
+                    new TabletPenButtonInput(releasedTabletPenButtons[i], false).Apply(CurrentState, this);
+
+                releasedTabletPenButtons.Clear();
+            }
+
+            if (CurrentState.Tablet.AuxiliaryButtons.HasAnyButtonPressed)
+            {
+                releasedTabletAuxiliaryButtons ??= new List<TabletAuxiliaryButton>();
+                CurrentState.Tablet.AuxiliaryButtons.CollectReleased(parentState?.Tablet?.AuxiliaryButtons, releasedTabletAuxiliaryButtons);
+
+                for (int i = 0; i < releasedTabletAuxiliaryButtons.Count; i++)
+                    new TabletAuxiliaryButtonInput(releasedTabletAuxiliaryButtons[i], false).Apply(CurrentState, this);
+
+                releasedTabletAuxiliaryButtons.Clear();
+            }
         }
 
         private void syncJoystickAxes()
