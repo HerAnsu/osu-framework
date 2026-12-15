@@ -2,20 +2,22 @@
   <img width="420" alt="osu!framework logo" src="assets/o!f Logo Large FC.svg">
 </p>
 
-# osu!framework (HerAnsu fork)
+# osu!framework
 
-Personal fork of [ppy/osu-framework](https://github.com/ppy/osu-framework) used by [HerAnsu/osu](https://github.com/HerAnsu/osu).
+An optimized fork of [ppy/osu-framework](https://github.com/ppy/osu-framework) built for [HerAnsu/osu](https://github.com/HerAnsu/osu).
 
-## Changes over upstream
+## What's optimized & fixed
 
-- Input polling and dispatch latency reductions.
-- Audio pipeline latency and mixing overhead reductions.
-- Veldrid renderer hot-path cleanup (draw nodes, vertex batches, FBOs, uniform buffers, masking, path/sprite math).
-- Fragment and vertex shader simplifications (Gaussian blur recurrence, solid-border fast path, fewer `pow`/`exp`/`sqrt` calls).
+- Lower input polling and dispatch latency.
+- Lower audio latency and less mixing overhead.
+- Cleaned up Veldrid renderer hot paths (draw nodes, vertex batches, FBOs, uniform buffers, masking, path/sprite math).
+- Lighter GPU shaders (two-multiply Gaussian blur recurrence, solid-border fast path, fewer `pow`/`exp`/`sqrt` calls).
 
-## Building
+## Building & using with osu!
 
 Requires [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+Standalone build:
 
 ```shell
 git clone https://github.com/HerAnsu/osu-framework.git
@@ -23,7 +25,21 @@ cd osu-framework
 dotnet build -c Release osu.Framework/osu.Framework.csproj
 ```
 
-To use it with [HerAnsu/osu](https://github.com/HerAnsu/osu), clone both repos into the same parent folder and run `UseLocalFramework.ps1` (Windows) or `UseLocalFramework.sh` (Linux/macOS) inside `osu/`.
+To build [HerAnsu/osu](https://github.com/HerAnsu/osu) against this framework, place both repos in the same parent folder and link them:
+
+```shell
+git clone https://github.com/HerAnsu/osu.git
+git clone https://github.com/HerAnsu/osu-framework.git
+cd osu
+
+# Windows (PowerShell)
+./UseLocalFramework.ps1
+dotnet run -c Release --project osu.Desktop
+
+# Linux / macOS
+./UseLocalFramework.sh
+dotnet run -c Release --project osu.Desktop
+```
 
 ## Upstream & Licence
 
