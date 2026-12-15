@@ -8,10 +8,9 @@ An optimized fork of [ppy/osu-framework](https://github.com/ppy/osu-framework) b
 
 ## What's optimized & fixed
 
-- Lower input polling and dispatch latency.
-- Lower audio latency and less mixing overhead.
-- Cleaned up Veldrid renderer hot paths (draw nodes, vertex batches, FBOs, uniform buffers, masking, path/sprite math).
-- Lighter GPU shaders (two-multiply Gaussian blur recurrence, solid-border fast path, fewer `pow`/`exp`/`sqrt` calls).
+- Lower input and audio latency.
+- Lighter rendering pipeline with less per-frame overhead.
+- Simplified GPU shaders.
 
 ## Building & using with osu!
 
