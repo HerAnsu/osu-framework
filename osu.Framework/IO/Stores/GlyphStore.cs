@@ -180,17 +180,24 @@ namespace osu.Framework.IO.Stores
             var source = page.Data;
 
             // the spritesheet may have unused pixels trimmed
-            int readableHeight = Math.Min(character.Height, page.Height - character.Y);
-            int readableWidth = Math.Min(character.Width, page.Width - character.X);
+            int readableHeight = Math.Clamp(page.Height - character.Y, 0, character.Height);
+            int readableWidth = Math.Clamp(page.Width - character.X, 0, character.Width);
+            var transparentWhite = new Rgba32(255, 255, 255, 0);
 
-            for (int y = 0; y < character.Height; y++)
+            for (int y = 0; y < readableHeight; y++)
             {
-                var pixelRowMemory = image.DangerousGetPixelRowMemory(y);
+                var rowSpan = image.DangerousGetPixelRowMemory(y).Span;
                 int readOffset = (character.Y + y) * page.Width + character.X;
 
-                for (int x = 0; x < character.Width; x++)
-                    pixelRowMemory.Span[x] = x < readableWidth && y < readableHeight ? source[readOffset + x] : new Rgba32(255, 255, 255, 0);
+                if (readableWidth > 0)
+                    source.Slice(readOffset, readableWidth).CopyTo(rowSpan);
+
+                if (readableWidth < character.Width)
+                    rowSpan.Slice(readableWidth).Fill(transparentWhite);
             }
+
+            for (int y = readableHeight; y < character.Height; y++)
+                image.DangerousGetPixelRowMemory(y).Span.Fill(transparentWhite);
 
             return new TextureUpload(image);
         }

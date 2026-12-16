@@ -24,6 +24,7 @@ namespace osu.Framework.IO.Stores
         private readonly List<ITexturedGlyphLookupStore> nestedFontStores = new List<ITexturedGlyphLookupStore>();
 
         private Storage cacheStorage;
+        private readonly float invScaleAdjust;
 
         /// <summary>
         /// A local cache to avoid string allocation overhead. Can be changed to (string,char)=>string if this ever becomes an issue,
@@ -60,6 +61,7 @@ namespace osu.Framework.IO.Stores
             : base(renderer, store, scaleAdjust: scaleAdjust, useAtlas: useAtlas, filteringMode: filteringMode)
         {
             this.cacheStorage = cacheStorage;
+            invScaleAdjust = 1 / ScaleAdjust;
         }
 
         public override void AddTextureSource(IResourceStore<TextureUpload> store)
@@ -146,13 +148,15 @@ namespace osu.Framework.IO.Stores
             if (namespacedGlyphCache.TryGetValue(key, out var existing))
                 return existing;
 
+            string targetFontName = fontName ?? string.Empty;
+
             for (int i = 0; i < glyphStores.Count; i++)
             {
                 var store = glyphStores[i];
-                if (store.FontName.EndsWith(fontName ?? string.Empty, StringComparison.Ordinal) && store.HasGlyph(character))
+                if (store.FontName.EndsWith(targetFontName, StringComparison.Ordinal) && store.HasGlyph(character))
                 {
                     string textureName = $"{store.FontName}/{character}";
-                    return namespacedGlyphCache[key] = new TexturedCharacterGlyph(store.Get(character).AsNonNull(), Get(textureName), 1 / ScaleAdjust);
+                    return namespacedGlyphCache[key] = new TexturedCharacterGlyph(store.Get(character).AsNonNull(), Get(textureName), invScaleAdjust);
                 }
             }
 

@@ -146,23 +146,27 @@ namespace osu.Framework.IO.Stores
                 if (!pageStreamHandles.TryGetValue(page.Filename, out var source))
                     source = pageStreamHandles[page.Filename] = CacheStorage.GetStream(page.Filename);
 
-                // consider to use System.IO.RandomAccess in .NET 6
-                source.Seek(pageWidth * character.Y, SeekOrigin.Begin);
-                source.ReadExactly(readBuffer.AsSpan(0, characterByteRegion));
-
                 // the spritesheet may have unused pixels trimmed
-                int readableHeight = Math.Min(character.Height, page.Size.Height - character.Y);
-                int readableWidth = Math.Min(character.Width, pageWidth - character.X);
+                int readableHeight = Math.Clamp(page.Size.Height - character.Y, 0, character.Height);
+                int readableWidth = Math.Clamp(pageWidth - character.X, 0, character.Width);
+
+                int readableBytes = pageWidth * readableHeight;
+                if (readableBytes > 0)
+                {
+                    // consider to use System.IO.RandomAccess in .NET 6
+                    source.Seek(pageWidth * character.Y, SeekOrigin.Begin);
+                    source.ReadExactly(readBuffer.AsSpan(0, readableBytes));
+                }
 
                 var transparentWhite = new Rgba32(255, 255, 255, 0);
 
                 for (int y = 0; y < readableHeight; y++)
                 {
                     var span = image.DangerousGetPixelRowMemory(y).Span;
-                    int readOffset = y * pageWidth + character.X;
+                    ReadOnlySpan<byte> srcRow = readBuffer.AsSpan(y * pageWidth + character.X, readableWidth);
 
-                    for (int x = 0; x < readableWidth; x++)
-                        span[x] = new Rgba32(255, 255, 255, readBuffer[readOffset + x]);
+                    for (int x = 0; x < srcRow.Length; x++)
+                        span[x] = new Rgba32(255, 255, 255, srcRow[x]);
 
                     if (readableWidth < character.Width)
                         span.Slice(readableWidth).Fill(transparentWhite);
