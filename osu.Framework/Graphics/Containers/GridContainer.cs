@@ -4,9 +4,9 @@
 #nullable disable
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Caching;
 using osu.Framework.Extensions.EnumExtensions;
@@ -155,7 +155,17 @@ namespace osu.Framework.Graphics.Containers
                 return;
 
             int requiredRows = Content?.Count ?? 0;
-            int requiredColumns = requiredRows == 0 ? 0 : Content?.Max(c => c?.Count ?? 0) ?? 0;
+            int requiredColumns = 0;
+
+            if (Content != null)
+            {
+                for (int r = 0; r < requiredRows; r++)
+                {
+                    int colCount = Content[r]?.Count ?? 0;
+                    if (colCount > requiredColumns)
+                        requiredColumns = colCount;
+                }
+            }
 
             // Clear cell containers without disposing, as the content might be reused
             foreach (var cell in cells)
@@ -216,41 +226,82 @@ namespace osu.Framework.Graphics.Containers
             if (cellLayout.IsValid)
                 return;
 
-            float[] widths = distribute(columnDimensions, DrawWidth - Padding.TotalHorizontal, getCellSizesAlongAxis(Axes.X, DrawWidth - Padding.TotalHorizontal));
-            float[] heights = distribute(rowDimensions, DrawHeight - Padding.TotalVertical, getCellSizesAlongAxis(Axes.Y, DrawHeight - Padding.TotalVertical));
+            int cols = cellColumns;
+            int rows = cellRows;
 
-            for (int col = 0; col < cellColumns; col++)
+            if (cols > 0 && rows > 0)
             {
-                for (int row = 0; row < cellRows; row++)
+                float[] rentedWidths = cols > 64 ? ArrayPool<float>.Shared.Rent(cols) : null;
+                float[] rentedHeights = rows > 64 ? ArrayPool<float>.Shared.Rent(rows) : null;
+                Span<float> widths = rentedWidths != null ? rentedWidths.AsSpan(0, cols) : stackalloc float[cols];
+                Span<float> heights = rentedHeights != null ? rentedHeights.AsSpan(0, rows) : stackalloc float[rows];
+
+                try
                 {
-                    cells[row, col].Size = new Vector2(widths[col], heights[row]);
+                    float availableWidth = DrawWidth - Padding.TotalHorizontal;
+                    float availableHeight = DrawHeight - Padding.TotalVertical;
 
-                    if (col > 0)
-                        cells[row, col].X = cells[row, col - 1].X + cells[row, col - 1].Width;
+                    fillCellSizesAlongAxis(Axes.X, availableWidth, widths);
+                    distribute(columnDimensions, availableWidth, widths);
 
-                    if (row > 0)
-                        cells[row, col].Y = cells[row - 1, col].Y + cells[row - 1, col].Height;
+                    fillCellSizesAlongAxis(Axes.Y, availableHeight, heights);
+                    distribute(rowDimensions, availableHeight, heights);
+
+                    float x = 0;
+
+                    for (int col = 0; col < cols; col++)
+                    {
+                        float w = widths[col];
+                        float y = 0;
+
+                        for (int row = 0; row < rows; row++)
+                        {
+                            float h = heights[row];
+                            var cell = cells[row, col];
+
+                            cell.Size = new Vector2(w, h);
+
+                            if (col > 0)
+                                cell.X = x;
+
+                            if (row > 0)
+                                cell.Y = y;
+
+                            y += h;
+                        }
+
+                        x += w;
+                    }
+                }
+                finally
+                {
+                    if (rentedWidths != null)
+                        ArrayPool<float>.Shared.Return(rentedWidths);
+                    if (rentedHeights != null)
+                        ArrayPool<float>.Shared.Return(rentedHeights);
                 }
             }
 
             cellLayout.Validate();
         }
 
+        private static readonly Dimension default_dimension = new Dimension();
+
         /// <summary>
-        /// Retrieves the size of all cells along the span of an axis.
+        /// Fills the size of all cells along the span of an axis.
         /// For the X-axis, this retrieves the size of all columns.
         /// For the Y-axis, this retrieves the size of all rows.
         /// </summary>
         /// <param name="axis">The axis span.</param>
         /// <param name="spanLength">The absolute length of the span.</param>
-        /// <returns>The size of all cells along the span of <paramref name="axis"/>.</returns>
+        /// <param name="sizes">The destination span to fill with sizes.</param>
         /// <exception cref="InvalidOperationException">If the <see cref="Dimension"/> for a cell is unsupported.</exception>
-        private float[] getCellSizesAlongAxis(Axes axis, float spanLength)
+        private void fillCellSizesAlongAxis(Axes axis, float spanLength, Span<float> sizes)
         {
             var spanDimensions = axis == Axes.X ? columnDimensions : rowDimensions;
-            int spanCount = axis == Axes.X ? cellColumns : cellRows;
+            int spanCount = sizes.Length;
 
-            float[] sizes = new float[spanCount];
+            sizes.Clear();
 
             for (int i = 0; i < spanCount; i++)
             {
@@ -309,8 +360,6 @@ namespace osu.Framework.Graphics.Containers
 
                 sizes[i] = Math.Clamp(sizes[i], dimension.MinSize, dimension.MaxSize);
             }
-
-            return sizes;
         }
 
         private static bool shouldConsiderCell(Drawable cell) => cell != null && cell.IsAlive && cell.IsPresent;
@@ -322,38 +371,86 @@ namespace osu.Framework.Graphics.Containers
         /// </summary>
         /// <param name="dimensions">The full dimensions of the row or column.</param>
         /// <param name="spanLength">The total available length.</param>
-        /// <param name="cellSizes">An array containing pre-filled sizes of any non-distributed cells. This array will be mutated.</param>
-        /// <returns><paramref name="cellSizes"/>.</returns>
-        private float[] distribute(Dimension[] dimensions, float spanLength, float[] cellSizes)
+        /// <param name="cellSizes">A span containing pre-filled sizes of any non-distributed cells. This span will be mutated.</param>
+        private static void distribute(Dimension[] dimensions, float spanLength, Span<float> cellSizes)
         {
-            // Indices of all distributed cells
-            int[] distributedIndices = Enumerable.Range(0, cellSizes.Length).Where(i => i >= dimensions.Length || dimensions[i].Mode == GridSizeMode.Distributed).ToArray();
+            int count = cellSizes.Length;
+            int distributionCount = 0;
+            float requiredSize = 0;
 
-            // The dimensions corresponding to all distributed cells
-            IEnumerable<DimensionEntry> distributedDimensions = distributedIndices.Select(i => new DimensionEntry(i, i >= dimensions.Length ? new Dimension() : dimensions[i]));
+            for (int i = 0; i < count; i++)
+            {
+                requiredSize += cellSizes[i];
+                if (i >= dimensions.Length || dimensions[i].Mode == GridSizeMode.Distributed)
+                    distributionCount++;
+            }
 
-            // Total number of distributed cells
-            int distributionCount = distributedIndices.Length;
-
-            // Non-distributed size
-            float requiredSize = cellSizes.Sum();
+            if (distributionCount == 0)
+                return;
 
             // Distribution size for _each_ distributed cell
             float distributionSize = Math.Max(0, spanLength - requiredSize) / distributionCount;
 
-            // Write the sizes of distributed cells. Ordering is important to maximize excess at every step
-            foreach (var entry in distributedDimensions.OrderBy(d => d.Dimension.Range))
+            if (distributionCount == 1)
             {
-                // Cells start off at their minimum size, and the total size should not exceed their maximum size
-                cellSizes[entry.Index] = Math.Min(entry.Dimension.MaxSize, entry.Dimension.MinSize + distributionSize);
-
-                // If there's no excess, any further distributions are guaranteed to also have no excess, so this becomes a null-op
-                // If there is an excess, the excess should be re-distributed among all other n-1 distributed cells
-                if (--distributionCount > 0)
-                    distributionSize += Math.Max(0, distributionSize - entry.Dimension.Range) / distributionCount;
+                for (int i = 0; i < count; i++)
+                {
+                    if (i >= dimensions.Length || dimensions[i].Mode == GridSizeMode.Distributed)
+                    {
+                        Dimension dim = i >= dimensions.Length ? default_dimension : dimensions[i];
+                        cellSizes[i] = Math.Min(dim.MaxSize, dim.MinSize + distributionSize);
+                        return;
+                    }
+                }
             }
 
-            return cellSizes;
+            DimensionEntry[] rentedEntries = ArrayPool<DimensionEntry>.Shared.Rent(distributionCount);
+
+            try
+            {
+                int writeIdx = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    if (i >= dimensions.Length || dimensions[i].Mode == GridSizeMode.Distributed)
+                        rentedEntries[writeIdx++] = new DimensionEntry(i, i >= dimensions.Length ? default_dimension : dimensions[i]);
+                }
+
+                // Stable insertion sort by Dimension.Range (preserving original index order on ties, matching LINQ OrderBy).
+                for (int i = 1; i < distributionCount; i++)
+                {
+                    DimensionEntry key = rentedEntries[i];
+                    float keyRange = key.Dimension.Range;
+                    int j = i - 1;
+
+                    while (j >= 0 && rentedEntries[j].Dimension.Range > keyRange)
+                    {
+                        rentedEntries[j + 1] = rentedEntries[j];
+                        j--;
+                    }
+
+                    rentedEntries[j + 1] = key;
+                }
+
+                int remaining = distributionCount;
+
+                // Write the sizes of distributed cells. Ordering is important to maximize excess at every step.
+                for (int i = 0; i < distributionCount; i++)
+                {
+                    DimensionEntry entry = rentedEntries[i];
+
+                    // Cells start off at their minimum size, and the total size should not exceed their maximum size
+                    cellSizes[entry.Index] = Math.Min(entry.Dimension.MaxSize, entry.Dimension.MinSize + distributionSize);
+
+                    // If there's no excess, any further distributions are guaranteed to also have no excess, so this becomes a null-op
+                    // If there is an excess, the excess should be re-distributed among all other n-1 distributed cells
+                    if (--remaining > 0)
+                        distributionSize += Math.Max(0, distributionSize - entry.Dimension.Range) / remaining;
+                }
+            }
+            finally
+            {
+                ArrayPool<DimensionEntry>.Shared.Return(rentedEntries, clearArray: true);
+            }
         }
 
         private readonly struct DimensionEntry

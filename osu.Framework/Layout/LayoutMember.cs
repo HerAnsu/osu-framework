@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics;
 using osu.Framework.Statistics;
 
@@ -60,6 +61,7 @@ namespace osu.Framework.Layout
         /// Invalidates this <see cref="LayoutMember"/>.
         /// </summary>
         /// <returns>Whether any invalidation occurred.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Invalidate()
         {
             if (!IsValid)
@@ -73,6 +75,7 @@ namespace osu.Framework.Layout
         /// <summary>
         /// Validates this <see cref="LayoutMember"/>.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void Validate()
         {
             if (IsValid)

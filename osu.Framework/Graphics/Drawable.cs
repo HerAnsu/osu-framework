@@ -1804,8 +1804,10 @@ namespace osu.Framework.Graphics
         /// <param name="validationType">The <see cref="Invalidation"/> flags to validate with.</param>
         internal void ValidateSuperTree(Invalidation validationType)
         {
-            if (invalidationList.Validate(validationType))
-                Parent?.ValidateSuperTree(validationType);
+            Drawable current = this;
+
+            while (current != null && current.invalidationList.Validate(validationType))
+                current = current.parent;
         }
 
         // Make sure we start out with a value of 1 such that ApplyDrawNode is always called at least once

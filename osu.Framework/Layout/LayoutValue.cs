@@ -4,6 +4,8 @@
 #nullable disable
 
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics;
 
 namespace osu.Framework.Layout
@@ -57,13 +59,15 @@ namespace osu.Framework.Layout
         /// <exception cref="InvalidOperationException">If accessed while <see cref="LayoutMember.IsValid"/> is <code>false</code>.</exception>
         public T Value
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
                 if (!IsValid)
-                    throw new InvalidOperationException($"May not query {nameof(Value)} of an invalid {nameof(LayoutValue<>)}.");
+                    throwInvalidLayoutException();
 
                 return value;
             }
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             set
             {
                 this.value = value;
@@ -72,6 +76,11 @@ namespace osu.Framework.Layout
             }
         }
 
+        [DoesNotReturn]
+        private static void throwInvalidLayoutException() =>
+            throw new InvalidOperationException($"May not query {nameof(Value)} of an invalid {nameof(LayoutValue<>)}.");
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static implicit operator T(LayoutValue<T> layoutValue) => layoutValue.Value;
     }
 }
