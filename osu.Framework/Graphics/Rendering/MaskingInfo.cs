@@ -46,7 +46,7 @@ namespace osu.Framework.Graphics.Rendering
             left.CornerRadius == right.CornerRadius &&
             left.CornerExponent == right.CornerExponent &&
             left.BorderThickness == right.BorderThickness &&
-            left.BorderColour.Equals(right.BorderColour) &&
+            left.BorderColour.Equals(in right.BorderColour) &&
             left.BlendRange == right.BlendRange &&
             left.AlphaExponent == right.AlphaExponent &&
             left.EdgeOffset == right.EdgeOffset &&

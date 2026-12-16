@@ -121,10 +121,10 @@ namespace osu.Framework.Graphics.Rendering
         private readonly List<IVertexBuffer> vertexBuffersInUse = new List<IVertexBuffer>();
         private readonly List<IVertexBatch> batchResetList = new List<IVertexBatch>();
         private readonly Stack<RectangleI> viewportStack = new Stack<RectangleI>();
-        private readonly Stack<Matrix4> projectionMatrixStack = new Stack<Matrix4>();
+        private readonly List<Matrix4> projectionMatrixStack = new List<Matrix4>();
         private readonly Stack<Vector2> screenSpaceTranslationStack = new Stack<Vector2>();
         internal Vector2 ScreenSpaceTranslation { get; private set; }
-        private readonly Stack<MaskingInfo> maskingStack = new Stack<MaskingInfo>();
+        private readonly List<MaskingInfo> maskingStack = new List<MaskingInfo>();
         private readonly Stack<RectangleI> scissorRectStack = new Stack<RectangleI>();
         private readonly Stack<DepthInfo> depthStack = new Stack<DepthInfo>();
         private readonly Stack<StencilInfo> stencilStack = new Stack<StencilInfo>();
@@ -616,16 +616,17 @@ namespace osu.Framework.Graphics.Rendering
 
         public void PushProjectionMatrix(Matrix4 matrix)
         {
-            projectionMatrixStack.Push(matrix);
-            setProjectionMatrix(matrix);
+            projectionMatrixStack.Add(matrix);
+            setProjectionMatrix(in matrix);
         }
 
         public void PopProjectionMatrix()
         {
             Trace.Assert(projectionMatrixStack.Count > 1);
 
-            projectionMatrixStack.Pop();
-            setProjectionMatrix(projectionMatrixStack.Peek());
+            int newCount = projectionMatrixStack.Count - 1;
+            projectionMatrixStack.RemoveAt(newCount);
+            setProjectionMatrix(in CollectionsMarshal.AsSpan(projectionMatrixStack)[newCount - 1]);
         }
 
         internal void PushScreenSpaceTranslation(Vector2 offset)
@@ -660,7 +661,7 @@ namespace osu.Framework.Graphics.Rendering
 
         public void PushMaskingInfo(in MaskingInfo maskingInfo, bool overwritePreviousScissor = false)
         {
-            maskingStack.Push(maskingInfo);
+            maskingStack.Add(maskingInfo);
             setMaskingInfo(in maskingInfo, true, overwritePreviousScissor);
         }
 
@@ -668,9 +669,9 @@ namespace osu.Framework.Graphics.Rendering
         {
             Trace.Assert(maskingStack.Count > 1);
 
-            maskingStack.Pop();
-            var top = maskingStack.Peek();
-            setMaskingInfo(in top, false, true);
+            int newCount = maskingStack.Count - 1;
+            maskingStack.RemoveAt(newCount);
+            setMaskingInfo(in CollectionsMarshal.AsSpan(maskingStack)[newCount - 1], false, true);
         }
 
         private void setMaskingInfo(in MaskingInfo maskingInfo, bool isPushing, bool overwritePreviousScissor)
@@ -686,20 +687,33 @@ namespace osu.Framework.Graphics.Rendering
                 Vector2 projectionScale = new Vector2(ProjectionMatrix.Row0.X * 0.5f, -ProjectionMatrix.Row1.Y * 0.5f);
                 Vector2 viewportScale = Vector2.Multiply(Viewport.Size, projectionScale);
 
-                Vector2 location = (maskingInfo.ScreenSpaceAABB.Location + ScreenSpaceTranslation - ScissorOffset) * viewportScale;
-                Vector2 size = maskingInfo.ScreenSpaceAABB.Size * viewportScale;
+                RectangleI actualRect;
 
-                int left = (int)MathF.Floor(location.X);
-                int top = (int)MathF.Floor(location.Y);
-                bool hasTranslation = ScreenSpaceTranslation != Vector2.Zero;
-                int width = hasTranslation
-                    ? (int)MathF.Ceiling(location.X + size.X) - left
-                    : (int)MathF.Ceiling(size.X);
-                int height = hasTranslation
-                    ? (int)MathF.Ceiling(location.Y + size.Y) - top
-                    : (int)MathF.Ceiling(size.Y);
+                if (viewportScale.X == 1f && viewportScale.Y == 1f && ScreenSpaceTranslation == Vector2.Zero)
+                {
+                    actualRect = new RectangleI(
+                        maskingInfo.ScreenSpaceAABB.X - ScissorOffset.X,
+                        maskingInfo.ScreenSpaceAABB.Y - ScissorOffset.Y,
+                        maskingInfo.ScreenSpaceAABB.Width,
+                        maskingInfo.ScreenSpaceAABB.Height);
+                }
+                else
+                {
+                    Vector2 location = (maskingInfo.ScreenSpaceAABB.Location + ScreenSpaceTranslation - ScissorOffset) * viewportScale;
+                    Vector2 size = maskingInfo.ScreenSpaceAABB.Size * viewportScale;
 
-                RectangleI actualRect = new RectangleI(left, top, width, height);
+                    int left = (int)MathF.Floor(location.X);
+                    int top = (int)MathF.Floor(location.Y);
+                    bool hasTranslation = ScreenSpaceTranslation != Vector2.Zero;
+                    int width = hasTranslation
+                        ? (int)MathF.Ceiling(location.X + size.X) - left
+                        : (int)MathF.Ceiling(size.X);
+                    int height = hasTranslation
+                        ? (int)MathF.Ceiling(location.Y + size.Y) - top
+                        : (int)MathF.Ceiling(size.Y);
+
+                    actualRect = new RectangleI(left, top, width, height);
+                }
 
                 PushScissor(overwritePreviousScissor ? actualRect : RectangleI.Intersect(scissorRectStack.Peek(), actualRect));
             }
@@ -1058,16 +1072,28 @@ namespace osu.Framework.Graphics.Rendering
                         {
                             u.BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange;
 
-                            var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
-                            var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
-                            var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
-                            var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
+                            if (currentMaskingInfo.BorderColour.HasSingleColour)
+                            {
+                                var c = currentMaskingInfo.BorderColour.TopLeft.SRGB;
+                                u.BorderColour = new Matrix4(
+                                    c.R, c.G, c.B, c.A,
+                                    c.R, c.G, c.B, c.A,
+                                    c.R, c.G, c.B, c.A,
+                                    c.R, c.G, c.B, c.A);
+                            }
+                            else
+                            {
+                                var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
+                                var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
+                                var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
+                                var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
 
-                            u.BorderColour = new Matrix4(
-                                tl.R, tl.G, tl.B, tl.A,
-                                bl.R, bl.G, bl.B, bl.A,
-                                tr.R, tr.G, tr.B, tr.A,
-                                br.R, br.G, br.B, br.A);
+                                u.BorderColour = new Matrix4(
+                                    tl.R, tl.G, tl.B, tl.A,
+                                    bl.R, bl.G, bl.B, bl.A,
+                                    tr.R, tr.G, tr.B, tr.A,
+                                    br.R, br.G, br.B, br.A);
+                            }
                         }
                         else
                         {

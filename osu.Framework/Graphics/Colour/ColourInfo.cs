@@ -232,7 +232,10 @@ namespace osu.Framework.Graphics.Colour
             return result;
         }
 
-        public readonly bool Equals(ColourInfo other)
+        public readonly bool Equals(ColourInfo other) => Equals(in other);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal readonly bool Equals(in ColourInfo other)
         {
             if (!HasSingleColour)
             {
