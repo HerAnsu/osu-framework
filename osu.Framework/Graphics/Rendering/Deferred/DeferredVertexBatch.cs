@@ -10,7 +10,7 @@ using osu.Framework.Graphics.Veldrid.Buffers;
 
 namespace osu.Framework.Graphics.Rendering.Deferred
 {
-    internal class DeferredVertexBatch<TVertex> : IVertexBatch<TVertex>, IDeferredVertexBatch
+    internal class DeferredVertexBatch<TVertex> : IVertexBatch<TVertex>, IQuadVertexBatch<TVertex>, IDeferredVertexBatch
         where TVertex : unmanaged, IEquatable<TVertex>, IVertex
     {
         // Divisible by 1, 2, 3, and 4 so flushing at capacity always lands on an exact primitive boundary.
@@ -123,6 +123,36 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
             if (stagedVertexCount == staged_vertex_capacity)
                 flushStagedVertices();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void IQuadVertexBatch<TVertex>.AddQuad(in TVertex v0, in TVertex v1, in TVertex v2, in TVertex v3)
+        {
+            renderer.SetActiveBatch(this);
+
+            int idx = stagedVertexCount;
+
+            if (idx + 4 <= staged_vertex_capacity)
+            {
+                TVertex[] staged = staged_vertices;
+                staged[idx + 3] = v3;
+                staged[idx] = v0;
+                staged[idx + 1] = v1;
+                staged[idx + 2] = v2;
+
+                stagedVertexCount = idx + 4;
+                currentDrawCount += 4;
+
+                if (stagedVertexCount == staged_vertex_capacity)
+                    flushStagedVertices();
+
+                return;
+            }
+
+            ((IVertexBatch<TVertex>)this).Add(v0);
+            ((IVertexBatch<TVertex>)this).Add(v1);
+            ((IVertexBatch<TVertex>)this).Add(v2);
+            ((IVertexBatch<TVertex>)this).Add(v3);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

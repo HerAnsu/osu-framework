@@ -26,7 +26,7 @@ namespace osu.Framework.Graphics.Containers
             protected new CompositeDrawableDrawNode Child => (CompositeDrawableDrawNode)base.Child;
 
             private bool drawOriginal;
-            private ColourInfo effectColour;
+            private ColourInfo finalEffectColour;
             private BlendingParameters effectBlending;
             private EffectPlacement effectPlacement;
 
@@ -50,7 +50,8 @@ namespace osu.Framework.Graphics.Containers
 
                 updateVersion = Source.updateVersion;
 
-                effectColour = Source.EffectColour;
+                finalEffectColour = DrawColourInfo.Colour;
+                finalEffectColour.ApplyChild(Source.EffectColour);
                 effectBlending = Source.DrawEffectBlending;
                 effectPlacement = Source.EffectPlacement;
 
@@ -74,8 +75,27 @@ namespace osu.Framework.Graphics.Containers
                 {
                     renderer.PushScissorState(false);
 
-                    if (blurRadius.X > 0) drawBlurredFrameBuffer(renderer, blurRadius.X, blurSigma.X, blurRotation);
-                    if (blurRadius.Y > 0) drawBlurredFrameBuffer(renderer, blurRadius.Y, blurSigma.Y, blurRotation + 90);
+                    if (blurRadius.X > 0 || blurRadius.Y > 0)
+                    {
+                        Vector2 dirX;
+                        Vector2 dirY;
+
+                        if (blurRotation == 0)
+                        {
+                            dirX = Vector2.UnitX;
+                            dirY = Vector2.UnitY;
+                        }
+                        else
+                        {
+                            (float sin, float cos) = MathF.SinCos(float.DegreesToRadians(blurRotation));
+                            dirX = new Vector2(cos, sin);
+                            dirY = new Vector2(-sin, cos);
+                        }
+
+                        if (blurRadius.X > 0) drawBlurredFrameBuffer(renderer, blurRadius.X, blurSigma.X, dirX);
+                        if (blurRadius.Y > 0) drawBlurredFrameBuffer(renderer, blurRadius.Y, blurSigma.Y, dirY);
+                    }
+
                     if (grayscaleStrength > 0) drawGrayscaleFrameBuffer(renderer, grayscaleStrength);
 
                     renderer.PopScissorState();
@@ -88,10 +108,6 @@ namespace osu.Framework.Graphics.Containers
                     base.DrawContents(renderer);
 
                 renderer.SetBlend(effectBlending);
-
-                ColourInfo finalEffectColour = DrawColourInfo.Colour;
-                finalEffectColour.ApplyChild(effectColour);
-
                 renderer.DrawFrameBuffer(SharedData.CurrentEffectBuffer, DrawRectangle, finalEffectColour);
 
                 if (drawOriginal && effectPlacement == EffectPlacement.Behind)
@@ -101,7 +117,7 @@ namespace osu.Framework.Graphics.Containers
             private IUniformBuffer<BlurParameters> blurParametersBuffer;
             private IUniformBuffer<GrayscaleParameters> grayscaleParametersBuffer;
 
-            private void drawBlurredFrameBuffer(IRenderer renderer, int kernelRadius, float sigma, float blurRotation)
+            private void drawBlurredFrameBuffer(IRenderer renderer, int kernelRadius, float sigma, Vector2 direction)
             {
                 blurParametersBuffer ??= renderer.CreateUniformBuffer<BlurParameters>();
 
@@ -112,15 +128,12 @@ namespace osu.Framework.Graphics.Containers
 
                 using (BindFrameBuffer(target))
                 {
-                    float radians = float.DegreesToRadians(blurRotation);
-                    (float sin, float cos) = MathF.SinCos(radians);
-
                     blurParametersBuffer.Data = new BlurParameters
                     {
                         Radius = kernelRadius,
                         Sigma = sigma,
                         TexSize = current.Size,
-                        Direction = new Vector2(cos, sin)
+                        Direction = direction
                     };
 
                     blurShader.BindUniformBlock("m_BlurParameters", blurParametersBuffer);
@@ -165,6 +178,7 @@ namespace osu.Framework.Graphics.Containers
             {
                 base.Dispose(isDisposing);
                 blurParametersBuffer?.Dispose();
+                grayscaleParametersBuffer?.Dispose();
             }
 
             [StructLayout(LayoutKind.Sequential, Pack = 1)]

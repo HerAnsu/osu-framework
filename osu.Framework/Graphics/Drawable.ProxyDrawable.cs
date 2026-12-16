@@ -3,13 +3,14 @@
 
 #nullable disable
 
+using System.Runtime.CompilerServices;
 using osu.Framework.Graphics.Rendering;
 
 namespace osu.Framework.Graphics
 {
     public abstract partial class Drawable
     {
-        private partial class ProxyDrawable : Drawable
+        private sealed partial class ProxyDrawable : Drawable
         {
             private readonly ulong[] drawNodeValidationIds = new ulong[IRenderer.MAX_DRAW_NODES];
             private readonly DrawNode[] originalDrawNodes;
@@ -61,7 +62,7 @@ namespace osu.Framework.Graphics
 
             public override bool UpdateSubTreeMasking() => true;
 
-            private class ProxyDrawNode : DrawNode
+            private sealed class ProxyDrawNode : DrawNode
             {
                 /// <summary>
                 /// The index of the original draw node to draw.
@@ -74,7 +75,7 @@ namespace osu.Framework.Graphics
                 /// </summary>
                 public ulong FrameCount;
 
-                protected new ProxyDrawable Source => (ProxyDrawable)base.Source;
+                private new ProxyDrawable Source => (ProxyDrawable)base.Source;
 
                 public ProxyDrawNode(ProxyDrawable proxyDrawable)
                     : base(proxyDrawable)
@@ -83,29 +84,24 @@ namespace osu.Framework.Graphics
 
                 protected override void DrawOpaqueInterior(IRenderer renderer)
                 {
-                    if (getCurrentFrameSource() != null)
-                        DrawOtherOpaqueInterior(getCurrentFrameSource(), renderer);
+                    if (getCurrentFrameSource() is DrawNode source)
+                        DrawOtherOpaqueInterior(source, renderer);
                 }
 
                 protected override void Draw(IRenderer renderer)
                 {
-                    if (getCurrentFrameSource() != null)
-                        DrawOther(getCurrentFrameSource(), renderer);
+                    if (getCurrentFrameSource() is DrawNode source)
+                        DrawOther(source, renderer);
                 }
 
                 protected internal override bool CanDrawOpaqueInterior => getCurrentFrameSource()?.CanDrawOpaqueInterior ?? false;
 
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 private DrawNode getCurrentFrameSource()
                 {
                     var target = Source.originalDrawNodes[DrawNodeIndex];
 
-                    if (target == null)
-                        return null;
-
-                    if (Source.drawNodeValidationIds[DrawNodeIndex] != FrameCount)
-                        return null;
-
-                    if (target.IsDisposed)
+                    if (target == null || Source.drawNodeValidationIds[DrawNodeIndex] != FrameCount || target.IsDisposed)
                         return null;
 
                     return target;

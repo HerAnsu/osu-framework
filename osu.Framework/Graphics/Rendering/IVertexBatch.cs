@@ -33,4 +33,10 @@ namespace osu.Framework.Graphics.Rendering
 
         void Add(TVertex vertex);
     }
+
+    internal interface IQuadVertexBatch<TVertex>
+        where TVertex : unmanaged, IEquatable<TVertex>, IVertex
+    {
+        void AddQuad(in TVertex v0, in TVertex v1, in TVertex v2, in TVertex v3);
+    }
 }

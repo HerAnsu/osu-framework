@@ -11,7 +11,7 @@ using osu.Framework.Statistics;
 
 namespace osu.Framework.Graphics.Veldrid.Batches
 {
-    internal abstract class VeldridVertexBatch<T> : IVertexBatch<T>
+    internal abstract class VeldridVertexBatch<T> : IVertexBatch<T>, IQuadVertexBatch<T>
         where T : unmanaged, IEquatable<T>, IVertex
     {
         /// <summary>
@@ -135,6 +135,54 @@ namespace osu.Framework.Graphics.Veldrid.Batches
             }
 
             ++currentVertexIndex;
+        }
+
+        public void AddQuad(in T v0, in T v1, in T v2, in T v3)
+        {
+            renderer.SetActiveBatch(this);
+
+            if (currentVertexIndex + 4 > Size)
+            {
+                if (currentVertexIndex == Size && Size >= 4)
+                {
+                    Draw();
+                    FrameStatistics.Increment(StatisticsCounterType.VBufOverflow);
+
+                    currentBufferIndex++;
+                    currentVertexIndex = 0;
+                    currentDrawIndex = 0;
+                    currentBuffer = null;
+                }
+                else
+                {
+                    Add(v0);
+                    Add(v1);
+                    Add(v2);
+                    Add(v3);
+                    return;
+                }
+            }
+
+            IVeldridVertexBuffer<T> buffer = currentBuffer ?? resolveCurrentBuffer();
+            int idx = currentVertexIndex;
+
+            bool c0 = buffer.SetVertex(idx, in v0);
+            bool c1 = buffer.SetVertex(idx + 1, in v1);
+            bool c2 = buffer.SetVertex(idx + 2, in v2);
+            bool c3 = buffer.SetVertex(idx + 3, in v3);
+
+            if (c0 | c1 | c2 | c3)
+            {
+                int firstChanged = c0 ? idx : c1 ? idx + 1 : c2 ? idx + 2 : idx + 3;
+                int lastChanged = c3 ? idx + 4 : c2 ? idx + 3 : c1 ? idx + 2 : idx + 1;
+
+                if (synchronisationBeginIndex == -1)
+                    synchronisationBeginIndex = firstChanged;
+
+                synchronisationEndIndex = lastChanged;
+            }
+
+            currentVertexIndex = idx + 4;
         }
 
         private IVeldridVertexBuffer<T> resolveCurrentBuffer()

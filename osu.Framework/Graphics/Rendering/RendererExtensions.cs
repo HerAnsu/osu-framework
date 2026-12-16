@@ -49,23 +49,23 @@ namespace osu.Framework.Graphics.Rendering
 
                 if (vertexAction == null)
                 {
-                    var batch = renderer.DefaultQuadBatch;
+                    var v0 = vertex;
+                    v0.Position = vertexTriangle.P0;
+                    v0.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Top);
 
-                    vertex.Position = vertexTriangle.P0;
-                    vertex.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Top);
-                    batch.Add(vertex);
+                    var v1 = vertex;
+                    v1.Position = vertexTriangle.P1;
+                    v1.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
 
-                    vertex.Position = vertexTriangle.P1;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
-                    batch.Add(vertex);
+                    var v2 = vertex;
+                    v2.Position = midBottomPos;
+                    v2.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Bottom);
 
-                    vertex.Position = midBottomPos;
-                    vertex.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Bottom);
-                    batch.Add(vertex);
+                    var v3 = vertex;
+                    v3.Position = vertexTriangle.P2;
+                    v3.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
 
-                    vertex.Position = vertexTriangle.P2;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
-                    batch.Add(vertex);
+                    addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
                 }
                 else
                 {
@@ -97,27 +97,27 @@ namespace osu.Framework.Graphics.Rendering
 
                 if (vertexAction == null)
                 {
-                    var batch = renderer.DefaultQuadBatch;
+                    var v0 = vertex;
+                    v0.Position = vertexTriangle.P0;
+                    v0.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Top);
+                    v0.Colour = topColour.SRGB;
 
-                    vertex.Position = vertexTriangle.P0;
-                    vertex.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Top);
-                    vertex.Colour = topColour.SRGB;
-                    batch.Add(vertex);
+                    var v1 = vertex;
+                    v1.Position = vertexTriangle.P1;
+                    v1.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
+                    v1.Colour = drawColour.BottomLeft.SRGB;
 
-                    vertex.Position = vertexTriangle.P1;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
-                    vertex.Colour = drawColour.BottomLeft.SRGB;
-                    batch.Add(vertex);
+                    var v2 = vertex;
+                    v2.Position = midBottomPos;
+                    v2.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Bottom);
+                    v2.Colour = bottomColour.SRGB;
 
-                    vertex.Position = midBottomPos;
-                    vertex.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Bottom);
-                    vertex.Colour = bottomColour.SRGB;
-                    batch.Add(vertex);
+                    var v3 = vertex;
+                    v3.Position = vertexTriangle.P2;
+                    v3.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
+                    v3.Colour = drawColour.BottomRight.SRGB;
 
-                    vertex.Position = vertexTriangle.P2;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
-                    vertex.Colour = drawColour.BottomRight.SRGB;
-                    batch.Add(vertex);
+                    addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
                 }
                 else
                 {
@@ -183,23 +183,23 @@ namespace osu.Framework.Graphics.Rendering
 
                 if (vertexAction == null)
                 {
-                    var batch = renderer.DefaultQuadBatch;
+                    var v0 = vertex;
+                    v0.Position = vertexQuad.BottomLeft;
+                    v0.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
 
-                    vertex.Position = vertexQuad.BottomLeft;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
-                    batch.Add(vertex);
+                    var v1 = vertex;
+                    v1.Position = vertexQuad.BottomRight;
+                    v1.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
 
-                    vertex.Position = vertexQuad.BottomRight;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
-                    batch.Add(vertex);
+                    var v2 = vertex;
+                    v2.Position = vertexQuad.TopRight;
+                    v2.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top);
 
-                    vertex.Position = vertexQuad.TopRight;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top);
-                    batch.Add(vertex);
+                    var v3 = vertex;
+                    v3.Position = vertexQuad.TopLeft;
+                    v3.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
 
-                    vertex.Position = vertexQuad.TopLeft;
-                    vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
-                    batch.Add(vertex);
+                    addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
                 }
                 else
                 {
@@ -222,27 +222,27 @@ namespace osu.Framework.Graphics.Rendering
             }
             else if (vertexAction == null)
             {
-                var batch = renderer.DefaultQuadBatch;
+                var v0 = vertex;
+                v0.Position = vertexQuad.BottomLeft;
+                v0.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
+                v0.Colour = drawColour.BottomLeft.SRGB;
 
-                vertex.Position = vertexQuad.BottomLeft;
-                vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
-                vertex.Colour = drawColour.BottomLeft.SRGB;
-                batch.Add(vertex);
+                var v1 = vertex;
+                v1.Position = vertexQuad.BottomRight;
+                v1.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
+                v1.Colour = drawColour.BottomRight.SRGB;
 
-                vertex.Position = vertexQuad.BottomRight;
-                vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
-                vertex.Colour = drawColour.BottomRight.SRGB;
-                batch.Add(vertex);
+                var v2 = vertex;
+                v2.Position = vertexQuad.TopRight;
+                v2.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top);
+                v2.Colour = drawColour.TopRight.SRGB;
 
-                vertex.Position = vertexQuad.TopRight;
-                vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top);
-                vertex.Colour = drawColour.TopRight.SRGB;
-                batch.Add(vertex);
+                var v3 = vertex;
+                v3.Position = vertexQuad.TopLeft;
+                v3.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
+                v3.Colour = drawColour.TopLeft.SRGB;
 
-                vertex.Position = vertexQuad.TopLeft;
-                vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
-                vertex.Colour = drawColour.TopLeft.SRGB;
-                batch.Add(vertex);
+                addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
             }
             else
             {
@@ -298,97 +298,82 @@ namespace osu.Framework.Graphics.Rendering
             Vector2 uvTL = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
 
             // Shadow quad
+            var v0 = vertex;
+            var v1 = vertex;
+            var v2 = vertex;
+            var v3 = vertex;
+
+            v0.TexturePosition = uvBL;
+            v1.TexturePosition = uvBR;
+            v2.TexturePosition = uvTR;
+            v3.TexturePosition = uvTL;
+
+            v0.Position = vertexQuad.BottomLeft + shadowOffset;
+            v1.Position = vertexQuad.BottomRight + shadowOffset;
+            v2.Position = vertexQuad.TopRight + shadowOffset;
+            v3.Position = vertexQuad.TopLeft + shadowOffset;
+
             if (shadowColour.HasSingleColour)
             {
-                vertex.Colour = shadowColour.TopLeft.SRGB;
-
-                vertex.Position = vertexQuad.BottomLeft + shadowOffset;
-                vertex.TexturePosition = uvBL;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.BottomRight + shadowOffset;
-                vertex.TexturePosition = uvBR;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopRight + shadowOffset;
-                vertex.TexturePosition = uvTR;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopLeft + shadowOffset;
-                vertex.TexturePosition = uvTL;
-                batch.Add(vertex);
+                var c = shadowColour.TopLeft.SRGB;
+                v0.Colour = c;
+                v1.Colour = c;
+                v2.Colour = c;
+                v3.Colour = c;
             }
             else
             {
-                vertex.Position = vertexQuad.BottomLeft + shadowOffset;
-                vertex.TexturePosition = uvBL;
-                vertex.Colour = shadowColour.BottomLeft.SRGB;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.BottomRight + shadowOffset;
-                vertex.TexturePosition = uvBR;
-                vertex.Colour = shadowColour.BottomRight.SRGB;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopRight + shadowOffset;
-                vertex.TexturePosition = uvTR;
-                vertex.Colour = shadowColour.TopRight.SRGB;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopLeft + shadowOffset;
-                vertex.TexturePosition = uvTL;
-                vertex.Colour = shadowColour.TopLeft.SRGB;
-                batch.Add(vertex);
+                v0.Colour = shadowColour.BottomLeft.SRGB;
+                v1.Colour = shadowColour.BottomRight.SRGB;
+                v2.Colour = shadowColour.TopRight.SRGB;
+                v3.Colour = shadowColour.TopLeft.SRGB;
             }
+
+            addQuadToBatch(batch, in v0, in v1, in v2, in v3);
 
             // Foreground quad
+            v0.Position = vertexQuad.BottomLeft;
+            v1.Position = vertexQuad.BottomRight;
+            v2.Position = vertexQuad.TopRight;
+            v3.Position = vertexQuad.TopLeft;
+
             if (drawColour.HasSingleColour)
             {
-                vertex.Colour = drawColour.TopLeft.SRGB;
-
-                vertex.Position = vertexQuad.BottomLeft;
-                vertex.TexturePosition = uvBL;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.BottomRight;
-                vertex.TexturePosition = uvBR;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopRight;
-                vertex.TexturePosition = uvTR;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopLeft;
-                vertex.TexturePosition = uvTL;
-                batch.Add(vertex);
+                var c = drawColour.TopLeft.SRGB;
+                v0.Colour = c;
+                v1.Colour = c;
+                v2.Colour = c;
+                v3.Colour = c;
             }
             else
             {
-                vertex.Position = vertexQuad.BottomLeft;
-                vertex.TexturePosition = uvBL;
-                vertex.Colour = drawColour.BottomLeft.SRGB;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.BottomRight;
-                vertex.TexturePosition = uvBR;
-                vertex.Colour = drawColour.BottomRight.SRGB;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopRight;
-                vertex.TexturePosition = uvTR;
-                vertex.Colour = drawColour.TopRight.SRGB;
-                batch.Add(vertex);
-
-                vertex.Position = vertexQuad.TopLeft;
-                vertex.TexturePosition = uvTL;
-                vertex.Colour = drawColour.TopLeft.SRGB;
-                batch.Add(vertex);
+                v0.Colour = drawColour.BottomLeft.SRGB;
+                v1.Colour = drawColour.BottomRight.SRGB;
+                v2.Colour = drawColour.TopRight.SRGB;
+                v3.Colour = drawColour.TopLeft.SRGB;
             }
+
+            addQuadToBatch(batch, in v0, in v1, in v2, in v3);
 
             long area = (long)vertexQuad.Area;
 
             if (area > 0)
                 FrameStatistics.Add(StatisticsCounterType.Pixels, area * 2);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void addQuadToBatch(IVertexBatch<TexturedVertex2D> batch, in TexturedVertex2D v0, in TexturedVertex2D v1, in TexturedVertex2D v2, in TexturedVertex2D v3)
+        {
+            if (batch is IQuadVertexBatch<TexturedVertex2D> quadBatch)
+            {
+                quadBatch.AddQuad(in v0, in v1, in v2, in v3);
+                return;
+            }
+
+            batch.Add(v0);
+            batch.Add(v1);
+            batch.Add(v2);
+            batch.Add(v3);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
