@@ -4,9 +4,12 @@
 #nullable disable
 
 using System;
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using osu.Framework.Graphics.Transforms;
@@ -24,10 +27,24 @@ namespace osu.Framework.Graphics.Containers
     {
         internal event Action OnLayout;
 
+        private static readonly ConcurrentDictionary<Type, bool> custom_layout_cache = new ConcurrentDictionary<Type, bool>();
+        private readonly bool hasCustomLayout;
+
         protected FlowContainer()
         {
             AddLayout(layout);
             AddLayout(childLayout);
+
+            hasCustomLayout = custom_layout_cache.GetOrAdd(GetType(), static t =>
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                MethodInfo computeMethod = t.GetMethod(nameof(ComputeLayoutPositions), flags);
+                MethodInfo flowingProp = t.GetProperty(nameof(FlowingChildren), flags)?.GetGetMethod();
+
+                bool customCompute = computeMethod != null && computeMethod.DeclaringType != typeof(FillFlowContainer<T>);
+                bool customFlowing = flowingProp != null && flowingProp.DeclaringType != typeof(FlowContainer<T>);
+                return customCompute || customFlowing;
+            });
         }
 
         /// <summary>
@@ -245,6 +262,29 @@ namespace osu.Framework.Graphics.Containers
 
         protected abstract IEnumerable<Vector2> ComputeLayoutPositions();
 
+        internal virtual bool TryComputeLayoutPositions(IReadOnlyList<Drawable> children, Span<Vector2> positions) => false;
+
+        private void applyLayoutPosition(Drawable drawable, Vector2 pos)
+        {
+            Debug.Assert(drawable != null);
+
+            if (drawable.RelativePositionAxes != Axes.None)
+                throw new InvalidOperationException($"A flow container cannot contain a child with relative positioning (it is {drawable.RelativePositionAxes}).");
+
+            var existingTransform = drawable.FirstTransformForTargetMember<FlowTransform>(FlowTransform.TARGET_MEMBER);
+            Vector2 currentTargetPos = existingTransform?.EndValue ?? drawable.Position;
+
+            if (Precision.AlmostEquals(currentTargetPos, pos)) return;
+
+            if (LayoutDuration > 0)
+                drawable.TransformTo(drawable.PopulateTransform(new FlowTransform { Rewindable = false }, pos, LayoutDuration, LayoutEasing));
+            else
+            {
+                if (existingTransform != null) drawable.ClearTransforms(false, FlowTransform.TARGET_MEMBER);
+                drawable.Position = pos;
+            }
+        }
+
         private void performLayout()
         {
             OnLayout?.Invoke();
@@ -257,6 +297,33 @@ namespace osu.Framework.Graphics.Containers
 
             try
             {
+                int count = flowingChildrenBuffer.Count;
+
+                if (!hasCustomLayout)
+                {
+                    if (count == 0)
+                        return;
+
+                    Vector2[] rented = count > 64 ? ArrayPool<Vector2>.Shared.Rent(count) : null;
+                    Span<Vector2> positions = rented != null ? rented.AsSpan(0, count) : stackalloc Vector2[count];
+
+                    try
+                    {
+                        if (TryComputeLayoutPositions(flowingChildrenBuffer, positions))
+                        {
+                            for (int i = 0; i < count; i++)
+                                applyLayoutPosition(flowingChildrenBuffer[i], positions[i]);
+
+                            return;
+                        }
+                    }
+                    finally
+                    {
+                        if (rented != null)
+                            ArrayPool<Vector2>.Shared.Return(rented);
+                    }
+                }
+
                 int processedCount = 0;
 
                 using (IEnumerator<Vector2> positionEnumerator = ComputeLayoutPositions().GetEnumerator())
@@ -281,24 +348,7 @@ namespace osu.Framework.Graphics.Containers
                         var pos = positionEnumerator.Current;
 
                         processedCount++;
-
-                        Debug.Assert(drawable != null);
-
-                        if (drawable.RelativePositionAxes != Axes.None)
-                            throw new InvalidOperationException($"A flow container cannot contain a child with relative positioning (it is {drawable.RelativePositionAxes}).");
-
-                        var existingTransform = drawable.FirstTransformForTargetMember<FlowTransform>(FlowTransform.TARGET_MEMBER);
-                        Vector2 currentTargetPos = existingTransform?.EndValue ?? drawable.Position;
-
-                        if (Precision.AlmostEquals(currentTargetPos, pos)) continue;
-
-                        if (LayoutDuration > 0)
-                            drawable.TransformTo(drawable.PopulateTransform(new FlowTransform { Rewindable = false }, pos, LayoutDuration, LayoutEasing));
-                        else
-                        {
-                            if (existingTransform != null) drawable.ClearTransforms(false, FlowTransform.TARGET_MEMBER);
-                            drawable.Position = pos;
-                        }
+                        applyLayoutPosition(drawable, pos);
                     }
                 }
             }

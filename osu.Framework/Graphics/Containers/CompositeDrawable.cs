@@ -978,12 +978,13 @@ namespace osu.Framework.Graphics.Containers
             if (IsMaskedAway)
                 return true;
 
-            if (aliveInternalChildren.Count == 0)
+            int count = aliveInternalChildren.Count;
+            if (count == 0)
                 return true;
 
             if (RequiresChildrenUpdate)
             {
-                for (int i = 0; i < aliveInternalChildren.Count; i++)
+                for (int i = 0; i < count; i++)
                     aliveInternalChildren[i].UpdateSubTreeMasking();
             }
 
@@ -1699,8 +1700,11 @@ namespace osu.Framework.Graphics.Containers
 
                 padding = value;
 
-                foreach (Drawable c in internalChildren)
+                for (int i = 0; i < internalChildren.Count; i++)
+                {
+                    Drawable c = internalChildren[i];
                     c.Invalidate(c.InvalidationFromParentSize | Invalidation.MiscGeometry);
+                }
             }
         }
 
@@ -1735,8 +1739,11 @@ namespace osu.Framework.Graphics.Containers
 
                 relativeChildSize = value;
 
-                foreach (Drawable c in internalChildren)
+                for (int i = 0; i < internalChildren.Count; i++)
+                {
+                    Drawable c = internalChildren[i];
                     c.Invalidate(c.InvalidationFromParentSize);
+                }
             }
         }
 
@@ -1758,8 +1765,11 @@ namespace osu.Framework.Graphics.Containers
 
                 relativeChildOffset = value;
 
-                foreach (Drawable c in internalChildren)
+                for (int i = 0; i < internalChildren.Count; i++)
+                {
+                    Drawable c = internalChildren[i];
                     c.Invalidate(c.InvalidationFromParentSize & ~Invalidation.DrawSize);
+                }
             }
         }
 
@@ -1917,6 +1927,8 @@ namespace osu.Framework.Graphics.Containers
 
         private Vector2 computeAutoSize()
         {
+            if (AutoSizeAxes == Axes.None) return DrawSize;
+
             MarginPadding originalPadding = Padding;
             MarginPadding originalMargin = Margin;
 
@@ -1924,8 +1936,6 @@ namespace osu.Framework.Graphics.Containers
             {
                 Padding = new MarginPadding();
                 Margin = new MarginPadding();
-
-                if (AutoSizeAxes == Axes.None) return DrawSize;
 
                 Vector2 maxBoundSize = Vector2.Zero;
 

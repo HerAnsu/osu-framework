@@ -52,6 +52,8 @@ namespace osu.Framework.Graphics.Visualisation
 
         public override DrawInfo DrawInfo => Target.DrawInfo;
 
+        public override Primitives.RectangleF BoundingBox => ToParentSpace(LayoutRectangle).AABBFloat;
+
         private readonly BufferedDrawNodeSharedData sharedData = new BufferedDrawNodeSharedData(formats: new[] { RenderBufferFormat.D16 }, pixelSnapping: true, clipToRootNode: true);
 
         [Resolved]

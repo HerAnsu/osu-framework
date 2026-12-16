@@ -96,8 +96,36 @@ namespace osu.Framework.Graphics.Containers
             return result;
         }
 
-        protected override IEnumerable<Vector2> ComputeLayoutPositions()
+        private static Axes toAxes(FillDirection direction)
         {
+            switch (direction)
+            {
+                case FillDirection.Full:
+                    return Axes.Both;
+
+                case FillDirection.Horizontal:
+                    return Axes.X;
+
+                case FillDirection.Vertical:
+                    return Axes.Y;
+
+                default:
+                    throw new ArgumentException($"{direction.ToString()} is not defined");
+            }
+        }
+
+        internal override bool TryComputeLayoutPositions(IReadOnlyList<Drawable> children, Span<Vector2> layoutPositions)
+        {
+            computeLayoutPositionsCore(children, layoutPositions);
+            return true;
+        }
+
+        private void computeLayoutPositionsCore(IReadOnlyList<Drawable> children, Span<Vector2> layoutPositions)
+        {
+            int childrenCount = children.Count;
+            if (childrenCount == 0)
+                return;
+
             var max = MaximumSize;
 
             if (max == Vector2.Zero)
@@ -110,20 +138,19 @@ namespace osu.Framework.Graphics.Containers
                 max.Y = AutoSizeAxes.HasFlagFast(Axes.Y) ? float.MaxValue : s.Y;
             }
 
-            IReadOnlyList<Drawable> children = FlowingChildren as IReadOnlyList<Drawable> ?? FlowingChildren.ToArray();
-            int childrenCount = children.Count;
-            if (childrenCount == 0)
-                yield break;
-
-            // The positions for each child we will return later on.
-            var layoutPositions = ArrayPool<Vector2>.Shared.Rent(childrenCount);
+            Axes autoSizeFillAxes = AutoSizeAxes & toAxes(direction);
 
             // We need to keep track of row widths such that we can compute correct
             // positions for horizontal centre anchor children.
             // We also store for each child to which row it belongs.
-            int[] rowIndices = ArrayPool<int>.Shared.Rent(childrenCount);
+            int maxRows = childrenCount + 1;
+            int[]? rentedRowIndices = childrenCount > 64 ? ArrayPool<int>.Shared.Rent(childrenCount) : null;
+            float[]? rentedRowOffsets = maxRows > 65 ? ArrayPool<float>.Shared.Rent(maxRows) : null;
+            Span<int> rowIndices = rentedRowIndices != null ? rentedRowIndices.AsSpan(0, childrenCount) : stackalloc int[childrenCount];
+            Span<float> rowOffsetsToMiddle = rentedRowOffsets != null ? rentedRowOffsets.AsSpan(0, maxRows) : stackalloc float[maxRows];
 
-            var rowOffsetsToMiddle = new List<float> { 0 };
+            rowOffsetsToMiddle[0] = 0;
+            int rowCount = 1;
 
             // Variables keeping track of the current state while iterating over children
             // and computing initial flow positions.
@@ -131,41 +158,21 @@ namespace osu.Framework.Graphics.Containers
             float rowBeginOffset = 0;
             var current = Vector2.Zero;
 
-            // First pass, computing initial flow positions
-            Vector2 size = Vector2.Zero;
-
-            // defer the return of the rented lists
             try
             {
+                // First pass, computing initial flow positions
+                Drawable firstChild = children[0];
+                Vector2 size = firstChild.BoundingBox.Size;
+                Vector2 currentSpacingFactor = spacingFactor(firstChild);
+                rowBeginOffset = currentSpacingFactor.X * size.X;
+
                 for (int i = 0; i < childrenCount; ++i)
                 {
                     Drawable c = children[i];
 
-                    static Axes toAxes(FillDirection direction)
-                    {
-                        switch (direction)
-                        {
-                            case FillDirection.Full:
-                                return Axes.Both;
-
-                            case FillDirection.Horizontal:
-                                return Axes.X;
-
-                            case FillDirection.Vertical:
-                                return Axes.Y;
-
-                            default:
-                                throw new ArgumentException($"{direction.ToString()} is not defined");
-                        }
-                    }
-
                     // In some cases (see the right hand side of the conditional) we want to permit relatively sized children
                     // in our fill direction; specifically, when children use FillMode.Fit to preserve the aspect ratio.
-                    // Consider the following use case: A fill flow container has a fixed width but an automatic height, and fills
-                    // in the vertical direction. Now, we can add relatively sized children with FillMode.Fit to make sure their
-                    // aspect ratio is preserved while still allowing them to fill vertically. This special case can not result
-                    // in an autosize-related feedback loop, and we can thus simply allow it.
-                    if ((c.RelativeSizeAxes & AutoSizeAxes & toAxes(Direction)) != 0
+                    if ((c.RelativeSizeAxes & autoSizeFillAxes) != 0
                         && (c.FillMode != FillMode.Fit || c.RelativeSizeAxes != Axes.Both || c.Size.X > RelativeChildSize.X
                             || c.Size.Y > RelativeChildSize.Y || AutoSizeAxes == Axes.Both))
                     {
@@ -174,16 +181,9 @@ namespace osu.Framework.Graphics.Containers
                             $"The fill flow container is set to flow in the {Direction} direction and autosize in {AutoSizeAxes} axes and the child is set to relative size in {c.RelativeSizeAxes} axes.");
                     }
 
-                    // Populate running variables with sane initial values.
-                    if (i == 0)
-                    {
-                        size = c.BoundingBox.Size;
-                        rowBeginOffset = spacingFactor(c).X * size.X;
-                    }
+                    float rowWidth = rowBeginOffset + current.X + (1 - currentSpacingFactor.X) * size.X;
 
-                    float rowWidth = rowBeginOffset + current.X + (1 - spacingFactor(c).X) * size.X;
-
-                    //We've exceeded our allowed width, move to a new row
+                    // We've exceeded our allowed width, move to a new row
                     if (direction != FillDirection.Horizontal && (Precision.DefinitelyBigger(rowWidth, max.X) || direction == FillDirection.Vertical))
                     {
                         current.X = 0;
@@ -191,8 +191,8 @@ namespace osu.Framework.Graphics.Containers
 
                         layoutPositions[i] = current;
 
-                        rowOffsetsToMiddle.Add(0);
-                        rowBeginOffset = spacingFactor(c).X * size.X;
+                        rowOffsetsToMiddle[rowCount++] = 0;
+                        rowBeginOffset = currentSpacingFactor.X * size.X;
 
                         rowHeight = 0;
                     }
@@ -202,22 +202,23 @@ namespace osu.Framework.Graphics.Containers
 
                         // Compute offset to the middle of the row, to be applied in case of centre anchor
                         // in a second pass.
-                        rowOffsetsToMiddle[^1] = rowBeginOffset - rowWidth / 2;
+                        rowOffsetsToMiddle[rowCount - 1] = rowBeginOffset - rowWidth / 2;
                     }
 
-                    rowIndices[i] = rowOffsetsToMiddle.Count - 1;
+                    rowIndices[i] = rowCount - 1;
                     Vector2 stride = Vector2.Zero;
 
                     if (i < childrenCount - 1)
                     {
                         // Compute stride. Note, that the stride depends on the origins of the drawables
                         // on both sides of the step to be taken.
-                        stride = (Vector2.One - spacingFactor(c)) * size;
+                        stride = (Vector2.One - currentSpacingFactor) * size;
 
-                        c = children[i + 1];
-                        size = c.BoundingBox.Size;
+                        Drawable nextChild = children[i + 1];
+                        size = nextChild.BoundingBox.Size;
+                        currentSpacingFactor = spacingFactor(nextChild);
 
-                        stride += spacingFactor(c) * size;
+                        stride += currentSpacingFactor * size;
                     }
 
                     stride += Spacing;
@@ -228,8 +229,7 @@ namespace osu.Framework.Graphics.Containers
                 }
 
                 float height = layoutPositions[childrenCount - 1].Y;
-
-                Vector2 ourRelativeAnchor = children[0].RelativeAnchorPosition;
+                Vector2 ourRelativeAnchor = firstChild.RelativeAnchorPosition;
 
                 // Second pass, adjusting the positions for anchors of children.
                 // Uses rowWidths and height for centre-anchors.
@@ -237,61 +237,90 @@ namespace osu.Framework.Graphics.Containers
                 {
                     var c = children[i];
 
-                    switch (Direction)
+                    if (i > 0)
                     {
-                        case FillDirection.Vertical:
-                            if (c.RelativeAnchorPosition.Y != ourRelativeAnchor.Y)
-                            {
-                                throw new InvalidOperationException(
-                                    $"All drawables in a {nameof(FillFlowContainer)} must use the same RelativeAnchorPosition for the given {nameof(FillDirection)}({Direction}) ({ourRelativeAnchor.Y} != {c.RelativeAnchorPosition.Y}). "
-                                    + $"Consider using multiple instances of {nameof(FillFlowContainer)} if this is intentional.");
-                            }
+                        switch (direction)
+                        {
+                            case FillDirection.Vertical:
+                                if (c.RelativeAnchorPosition.Y != ourRelativeAnchor.Y)
+                                {
+                                    throw new InvalidOperationException(
+                                        $"All drawables in a {nameof(FillFlowContainer)} must use the same RelativeAnchorPosition for the given {nameof(FillDirection)}({Direction}) ({ourRelativeAnchor.Y} != {c.RelativeAnchorPosition.Y}). "
+                                        + $"Consider using multiple instances of {nameof(FillFlowContainer)} if this is intentional.");
+                                }
 
-                            break;
+                                break;
 
-                        case FillDirection.Horizontal:
-                            if (c.RelativeAnchorPosition.X != ourRelativeAnchor.X)
-                            {
-                                throw new InvalidOperationException(
-                                    $"All drawables in a {nameof(FillFlowContainer)} must use the same RelativeAnchorPosition for the given {nameof(FillDirection)}({Direction}) ({ourRelativeAnchor.X} != {c.RelativeAnchorPosition.X}). "
-                                    + $"Consider using multiple instances of {nameof(FillFlowContainer)} if this is intentional.");
-                            }
+                            case FillDirection.Horizontal:
+                                if (c.RelativeAnchorPosition.X != ourRelativeAnchor.X)
+                                {
+                                    throw new InvalidOperationException(
+                                        $"All drawables in a {nameof(FillFlowContainer)} must use the same RelativeAnchorPosition for the given {nameof(FillDirection)}({Direction}) ({ourRelativeAnchor.X} != {c.RelativeAnchorPosition.X}). "
+                                        + $"Consider using multiple instances of {nameof(FillFlowContainer)} if this is intentional.");
+                                }
 
-                            break;
+                                break;
 
-                        default:
-                            if (c.RelativeAnchorPosition != ourRelativeAnchor)
-                            {
-                                throw new InvalidOperationException(
-                                    $"All drawables in a {nameof(FillFlowContainer)} must use the same RelativeAnchorPosition for the given {nameof(FillDirection)}({Direction}) ({ourRelativeAnchor} != {c.RelativeAnchorPosition}). "
-                                    + $"Consider using multiple instances of {nameof(FillFlowContainer)} if this is intentional.");
-                            }
+                            default:
+                                if (c.RelativeAnchorPosition != ourRelativeAnchor)
+                                {
+                                    throw new InvalidOperationException(
+                                        $"All drawables in a {nameof(FillFlowContainer)} must use the same RelativeAnchorPosition for the given {nameof(FillDirection)}({Direction}) ({ourRelativeAnchor} != {c.RelativeAnchorPosition}). "
+                                        + $"Consider using multiple instances of {nameof(FillFlowContainer)} if this is intentional.");
+                                }
 
-                            break;
+                                break;
+                        }
                     }
 
                     var layoutPosition = layoutPositions[i];
-                    if (c.Anchor.HasFlagFast(Anchor.x1))
+                    Anchor anchor = c.Anchor;
+
+                    if (anchor.HasFlagFast(Anchor.x1))
                         // Begin flow at centre of row
                         layoutPosition.X += rowOffsetsToMiddle[rowIndices[i]];
-                    else if (c.Anchor.HasFlagFast(Anchor.x2))
+                    else if (anchor.HasFlagFast(Anchor.x2))
                         // Flow right-to-left
                         layoutPosition.X = -layoutPosition.X;
 
-                    if (c.Anchor.HasFlagFast(Anchor.y1))
+                    if (anchor.HasFlagFast(Anchor.y1))
                         // Begin flow at centre of total height
                         layoutPosition.Y -= height / 2;
-                    else if (c.Anchor.HasFlagFast(Anchor.y2))
+                    else if (anchor.HasFlagFast(Anchor.y2))
                         // Flow bottom-to-top
                         layoutPosition.Y = -layoutPosition.Y;
 
-                    yield return layoutPosition;
+                    layoutPositions[i] = layoutPosition;
                 }
             }
             finally
             {
+                if (rentedRowIndices != null)
+                    ArrayPool<int>.Shared.Return(rentedRowIndices);
+                if (rentedRowOffsets != null)
+                    ArrayPool<float>.Shared.Return(rentedRowOffsets);
+            }
+        }
+
+        protected override IEnumerable<Vector2> ComputeLayoutPositions()
+        {
+            IReadOnlyList<Drawable> children = FlowingChildren as IReadOnlyList<Drawable> ?? FlowingChildren.ToArray();
+            int childrenCount = children.Count;
+            if (childrenCount == 0)
+                yield break;
+
+            var layoutPositions = ArrayPool<Vector2>.Shared.Rent(childrenCount);
+
+            try
+            {
+                computeLayoutPositionsCore(children, layoutPositions.AsSpan(0, childrenCount));
+
+                for (int i = 0; i < childrenCount; i++)
+                    yield return layoutPositions[i];
+            }
+            finally
+            {
                 ArrayPool<Vector2>.Shared.Return(layoutPositions);
-                ArrayPool<int>.Shared.Return(rowIndices);
             }
         }
     }

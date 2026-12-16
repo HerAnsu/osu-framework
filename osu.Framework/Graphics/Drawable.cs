@@ -973,7 +973,39 @@ namespace osu.Framework.Graphics
         /// <summary>
         /// Computes the bounding box of this drawable in its parent's space.
         /// </summary>
-        public virtual RectangleF BoundingBox => ToParentSpace(LayoutRectangle).AABBFloat;
+        public virtual RectangleF BoundingBox
+        {
+            get
+            {
+                if (Rotation == 0 && Shear == Vector2.Zero && Parent is CompositeDrawable parentDrawable)
+                {
+                    Vector2 s = DrawScale;
+
+                    if (MathF.Abs(s.X) >= Precision.FLOAT_EPSILON && MathF.Abs(s.Y) >= Precision.FLOAT_EPSILON)
+                    {
+                        RectangleF rect = LayoutRectangle;
+                        Vector2 pos = DrawPosition + AnchorPosition + parentDrawable.ChildOffset;
+                        Vector2 origin = OriginPosition;
+
+                        float x1 = (rect.X - origin.X) * s.X + pos.X;
+                        float x2 = (rect.X + rect.Width - origin.X) * s.X + pos.X;
+                        float y1 = (rect.Y - origin.Y) * s.Y + pos.Y;
+                        float y2 = (rect.Y + rect.Height - origin.Y) * s.Y + pos.Y;
+
+                        if (s.X >= 0 && s.Y >= 0 && rect.Width >= 0 && rect.Height >= 0)
+                            return new RectangleF(x1, y1, x2 - x1, y2 - y1);
+
+                        float minX = MathF.Min(x1, x2);
+                        float maxX = MathF.Max(x1, x2);
+                        float minY = MathF.Min(y1, y2);
+                        float maxY = MathF.Max(y1, y2);
+                        return new RectangleF(minX, minY, maxX - minX, maxY - minY);
+                    }
+                }
+
+                return ToParentSpace(LayoutRectangle).AABBFloat;
+            }
+        }
 
         /// <summary>
         /// Called whenever the <see cref="RelativeSizeAxes"/> of this drawable is changed, or when the <see cref="Container{T}.AutoSizeAxes"/> are changed if this drawable is a <see cref="Container{T}"/>.
@@ -1605,13 +1637,14 @@ namespace osu.Framework.Graphics
 
         private DrawInfo computeDrawInfo()
         {
-            DrawInfo di = Parent?.DrawInfo ?? DrawInfo.Identity;
+            CompositeDrawable p = Parent;
+            DrawInfo di = p?.DrawInfo ?? DrawInfo.Identity;
 
             Vector2 pos = DrawPosition + AnchorPosition;
             Vector2 drawScale = DrawScale;
 
-            if (Parent != null)
-                pos += Parent.ChildOffset;
+            if (p != null)
+                pos += p.ChildOffset;
 
             di.ApplyTransform(pos, drawScale, Rotation, Shear, OriginPosition);
 
@@ -1682,9 +1715,18 @@ namespace osu.Framework.Graphics
 
         private Vector2 computeRequiredParentSizeToFit()
         {
+            Vector2 rap = RelativeAnchorPosition;
+            RectangleF bbox = BoundingBox;
+
+            if (rap == Vector2.Zero)
+            {
+                return Vector2.ComponentMax(
+                    Vector2.Zero,
+                    Vector2.ComponentMax(bbox.TopLeft, bbox.BottomRight));
+            }
+
             // Auxiliary variables required for the computation
             Vector2 ap = AnchorPosition;
-            Vector2 rap = RelativeAnchorPosition;
 
             Vector2 ratio1 = new Vector2(
                 rap.X <= 0 ? 0 : 1 / rap.X,
@@ -1693,8 +1735,6 @@ namespace osu.Framework.Graphics
             Vector2 ratio2 = new Vector2(
                 rap.X >= 1 ? 0 : 1 / (1 - rap.X),
                 rap.Y >= 1 ? 0 : 1 / (1 - rap.Y));
-
-            RectangleF bbox = BoundingBox;
 
             // Compute the required size of the parent such that we fit in snugly when positioned
             // at our relative anchor in the parent.
