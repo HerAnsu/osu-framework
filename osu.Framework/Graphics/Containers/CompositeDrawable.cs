@@ -1194,11 +1194,10 @@ namespace osu.Framework.Graphics.Containers
                     if (drawable.IsMaskedAway)
                         continue;
 
-                    CompositeDrawable composite = drawable as CompositeDrawable;
-
-                    if (composite?.CanBeFlattened == true)
+                    if (drawable is CompositeDrawable composite && composite.CanBeFlattened)
                     {
-                        addFromComposite(frame, treeIndex, forceNewDrawNode, ref j, composite, target);
+                        if (composite.aliveInternalChildren.Count > 0)
+                            addFromComposite(frame, treeIndex, forceNewDrawNode, ref j, composite, target);
                         continue;
                     }
                 }

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using osuTK;
 using osuTK.Graphics;
@@ -36,10 +37,22 @@ namespace osu.Framework.Graphics.Rendering.Vertices
             this = default; // explicitly initialise all members to default values
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public TexturedVertex2D(IRenderer renderer)
         {
             this = default; // explicitly initialise all members to default values
             backbufferDrawDepth = renderer.BackbufferDepth;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal TexturedVertex2D(float backbufferDrawDepth, Vector4 textureRect, Vector2 blendRange)
+        {
+            Position = default;
+            Colour = default;
+            TexturePosition = default;
+            TextureRect = textureRect;
+            BlendRange = blendRange;
+            this.backbufferDrawDepth = backbufferDrawDepth;
         }
 
         public readonly bool Equals(TexturedVertex2D other) =>

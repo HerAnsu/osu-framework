@@ -71,17 +71,7 @@ namespace osu.Framework.Graphics.Sprites
                     for (int i = 0; i < span.Length; i++)
                     {
                         ref readonly var part = ref span[i];
-                        var shadowQuad = part.DrawQuad;
-
-                        renderer.DrawQuad(part.Texture,
-                            new Quad(
-                                shadowQuad.TopLeft + shadowOffset,
-                                shadowQuad.TopRight + shadowOffset,
-                                shadowQuad.BottomLeft + shadowOffset,
-                                shadowQuad.BottomRight + shadowOffset),
-                            finalShadowColour, inflationPercentage: part.InflationPercentage);
-
-                        renderer.DrawQuad(part.Texture, part.DrawQuad, DrawColourInfo.Colour, inflationPercentage: part.InflationPercentage);
+                        renderer.DrawQuadWithShadow(part.Texture, part.DrawQuad, shadowOffset, finalShadowColour, DrawColourInfo.Colour, part.InflationPercentage);
                     }
                 }
                 else
@@ -106,15 +96,13 @@ namespace osu.Framework.Graphics.Sprites
 
                 if (parts == null)
                     parts = new List<ScreenSpaceCharacterPart>(partCount);
-                else
-                {
-                    parts.Clear();
-                    parts.EnsureCapacity(partCount);
-                }
+
+                CollectionsMarshal.SetCount(parts, partCount);
 
                 if (partCount == 0)
                     return;
 
+                Span<ScreenSpaceCharacterPart> span = CollectionsMarshal.AsSpan(parts);
                 Vector2 inflationAmount = DrawInfo.MatrixInverse.ExtractScale().Xy;
                 Matrix3 matrix = DrawInfo.Matrix;
 
@@ -123,14 +111,14 @@ namespace osu.Framework.Graphics.Sprites
                     var character = characters[i];
                     RectangleF drawRect = character.DrawRectangle;
 
-                    parts.Add(new ScreenSpaceCharacterPart
+                    span[i] = new ScreenSpaceCharacterPart
                     {
                         DrawQuad = Quad.FromRectangle(drawRect.Inflate(inflationAmount), in matrix),
                         InflationPercentage = new Vector2(
                             drawRect.Width == 0 ? 0 : inflationAmount.X / drawRect.Width,
                             drawRect.Height == 0 ? 0 : inflationAmount.Y / drawRect.Height),
                         Texture = character.Texture
-                    });
+                    };
                 }
             }
         }

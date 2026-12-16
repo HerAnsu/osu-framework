@@ -870,9 +870,17 @@ namespace osu.Framework.Graphics.Rendering
                 return true;
             }
 
-            texture.NativeTexture.Upload();
+            INativeTexture nativeTexture = texture.NativeTexture;
+            nativeTexture.Upload();
 
-            bool didBind = BindTexture(texture.NativeTexture, unit, wrapModeS ?? texture.WrapModeS, wrapModeT ?? texture.WrapModeT);
+            if (lastActiveTextureUnit == unit && lastBoundTexture[unit] == nativeTexture)
+            {
+                setWrapMode(wrapModeS ?? texture.WrapModeS, wrapModeT ?? texture.WrapModeT);
+                lastBoundTextureIsAtlas[unit] = texture.IsAtlasTexture;
+                return true;
+            }
+
+            bool didBind = BindTexture(nativeTexture, unit, wrapModeS ?? texture.WrapModeS, wrapModeT ?? texture.WrapModeT);
             lastBoundTextureIsAtlas[unit] = texture.IsAtlasTexture;
 
             return didBind;

@@ -30,18 +30,15 @@ namespace osu.Framework.Graphics.Rendering
         public static void DrawTriangle(this IRenderer renderer, Texture texture, Triangle vertexTriangle, ColourInfo drawColour, RectangleF? textureRect = null,
                                         Action<TexturedVertex2D>? vertexAction = null, Vector2? inflationPercentage = null, RectangleF? textureCoords = null)
         {
-            ObjectDisposedException.ThrowIf(!texture.Available, texture);
-
             if (!renderer.BindTexture(texture))
                 return;
 
             prepareTextureRects(renderer, texture, textureRect, inflationPercentage, textureCoords, out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount);
 
-            var vertex = new TexturedVertex2D(renderer)
-            {
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = inflationAmount,
-            };
+            var vertex = new TexturedVertex2D(
+                renderer.BackbufferDepth,
+                new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
+                inflationAmount);
 
             float midTexX = (inflatedCoordRect.Left + inflatedCoordRect.Right) * 0.5f;
             Vector2 midBottomPos = (vertexTriangle.P1 + vertexTriangle.P2) * 0.5f;
@@ -169,19 +166,16 @@ namespace osu.Framework.Graphics.Rendering
         public static void DrawQuad(this IRenderer renderer, Texture texture, Quad vertexQuad, ColourInfo drawColour, RectangleF? textureRect = null, Action<TexturedVertex2D>? vertexAction = null,
                                     Vector2? inflationPercentage = null, Vector2? blendRangeOverride = null, RectangleF? textureCoords = null)
         {
-            ObjectDisposedException.ThrowIf(!texture.Available, texture);
-
             if (!renderer.BindTexture(texture))
                 return;
 
             prepareTextureRects(renderer, texture, textureRect, inflationPercentage, textureCoords, out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount);
             Vector2 blendRange = blendRangeOverride ?? inflationAmount;
 
-            var vertex = new TexturedVertex2D(renderer)
-            {
-                TextureRect = new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
-                BlendRange = blendRange,
-            };
+            var vertex = new TexturedVertex2D(
+                renderer.BackbufferDepth,
+                new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
+                blendRange);
 
             if (drawColour.HasSingleColour)
             {
@@ -279,6 +273,122 @@ namespace osu.Framework.Graphics.Rendering
             // See https://sentry.ppy.sh/organizations/ppy/issues/5739.
             if (area > 0)
                 FrameStatistics.Add(StatisticsCounterType.Pixels, area);
+        }
+
+        /// <summary>
+        /// Draws a textured quad along with an offset shadow quad using a single texture bind and UV calculation.
+        /// </summary>
+        internal static void DrawQuadWithShadow(this IRenderer renderer, Texture texture, Quad vertexQuad, Vector2 shadowOffset, ColourInfo shadowColour, ColourInfo drawColour, Vector2 inflationPercentage)
+        {
+            if (!renderer.BindTexture(texture))
+                return;
+
+            prepareTextureRects(renderer, texture, null, inflationPercentage, null, out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount);
+
+            var vertex = new TexturedVertex2D(
+                renderer.BackbufferDepth,
+                new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
+                inflationAmount);
+
+            var batch = renderer.DefaultQuadBatch;
+
+            Vector2 uvBL = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
+            Vector2 uvBR = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
+            Vector2 uvTR = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Top);
+            Vector2 uvTL = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
+
+            // Shadow quad
+            if (shadowColour.HasSingleColour)
+            {
+                vertex.Colour = shadowColour.TopLeft.SRGB;
+
+                vertex.Position = vertexQuad.BottomLeft + shadowOffset;
+                vertex.TexturePosition = uvBL;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.BottomRight + shadowOffset;
+                vertex.TexturePosition = uvBR;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopRight + shadowOffset;
+                vertex.TexturePosition = uvTR;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopLeft + shadowOffset;
+                vertex.TexturePosition = uvTL;
+                batch.Add(vertex);
+            }
+            else
+            {
+                vertex.Position = vertexQuad.BottomLeft + shadowOffset;
+                vertex.TexturePosition = uvBL;
+                vertex.Colour = shadowColour.BottomLeft.SRGB;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.BottomRight + shadowOffset;
+                vertex.TexturePosition = uvBR;
+                vertex.Colour = shadowColour.BottomRight.SRGB;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopRight + shadowOffset;
+                vertex.TexturePosition = uvTR;
+                vertex.Colour = shadowColour.TopRight.SRGB;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopLeft + shadowOffset;
+                vertex.TexturePosition = uvTL;
+                vertex.Colour = shadowColour.TopLeft.SRGB;
+                batch.Add(vertex);
+            }
+
+            // Foreground quad
+            if (drawColour.HasSingleColour)
+            {
+                vertex.Colour = drawColour.TopLeft.SRGB;
+
+                vertex.Position = vertexQuad.BottomLeft;
+                vertex.TexturePosition = uvBL;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.BottomRight;
+                vertex.TexturePosition = uvBR;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopRight;
+                vertex.TexturePosition = uvTR;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopLeft;
+                vertex.TexturePosition = uvTL;
+                batch.Add(vertex);
+            }
+            else
+            {
+                vertex.Position = vertexQuad.BottomLeft;
+                vertex.TexturePosition = uvBL;
+                vertex.Colour = drawColour.BottomLeft.SRGB;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.BottomRight;
+                vertex.TexturePosition = uvBR;
+                vertex.Colour = drawColour.BottomRight.SRGB;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopRight;
+                vertex.TexturePosition = uvTR;
+                vertex.Colour = drawColour.TopRight.SRGB;
+                batch.Add(vertex);
+
+                vertex.Position = vertexQuad.TopLeft;
+                vertex.TexturePosition = uvTL;
+                vertex.Colour = drawColour.TopLeft.SRGB;
+                batch.Add(vertex);
+            }
+
+            long area = (long)vertexQuad.Area;
+
+            if (area > 0)
+                FrameStatistics.Add(StatisticsCounterType.Pixels, area * 2);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
