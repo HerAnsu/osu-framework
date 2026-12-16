@@ -23,6 +23,8 @@ namespace osu.Framework.IO.Stores
             Namespace = ns;
         }
 
+        internal override string TransformLookupName(string name) => string.Concat(Namespace, "/", name);
+
         protected override IEnumerable<string> GetFilenames(string name) => base.GetFilenames($@"{Namespace}/{name}");
 
         public override IEnumerable<string> GetAvailableResources() => base.GetAvailableResources()

@@ -21,6 +21,7 @@ namespace osu.Framework.IO.Stores
         private volatile IResourceStore<T>[] storesSnapshot = Array.Empty<IResourceStore<T>>();
 
         private readonly List<string> searchExtensions = new List<string>();
+        private readonly List<string> searchExtensionsWithDot = new List<string>();
         private readonly bool usesDefaultFilenames;
 
         /// <summary>
@@ -28,8 +29,11 @@ namespace osu.Framework.IO.Stores
         /// </summary>
         public ResourceStore()
         {
-            usesDefaultFilenames = GetType() == typeof(ResourceStore<T>);
+            Type type = GetType();
+            usesDefaultFilenames = type == typeof(ResourceStore<T>) || type == typeof(NamespacedResourceStore<T>);
         }
+
+        internal virtual string TransformLookupName(string name) => name;
 
         /// <summary>
         /// Initializes a resource store with a single store.
@@ -100,19 +104,20 @@ namespace osu.Framework.IO.Stores
 
             if (usesDefaultFilenames)
             {
-                int extCount = searchExtensions.Count;
+                string lookupName = TransformLookupName(name);
+                int extCount = searchExtensionsWithDot.Count;
 
                 for (int i = 0; i < snapshot.Length; i++)
                 {
                     var store = snapshot[i];
 
-                    T result = await store.GetAsync(name, cancellationToken).ConfigureAwait(false);
+                    T result = await store.GetAsync(lookupName, cancellationToken).ConfigureAwait(false);
                     if (result != null)
                         return result;
 
                     for (int j = 0; j < extCount; j++)
                     {
-                        result = await store.GetAsync(string.Concat(name, ".", searchExtensions[j]), cancellationToken).ConfigureAwait(false);
+                        result = await store.GetAsync(string.Concat(lookupName, searchExtensionsWithDot[j]), cancellationToken).ConfigureAwait(false);
                         if (result != null)
                             return result;
                     }
@@ -152,19 +157,20 @@ namespace osu.Framework.IO.Stores
 
             if (usesDefaultFilenames)
             {
-                int extCount = searchExtensions.Count;
+                string lookupName = TransformLookupName(name);
+                int extCount = searchExtensionsWithDot.Count;
 
                 for (int i = 0; i < snapshot.Length; i++)
                 {
                     var store = snapshot[i];
 
-                    T result = store.Get(name);
+                    T result = store.Get(lookupName);
                     if (result != null)
                         return result;
 
                     for (int j = 0; j < extCount; j++)
                     {
-                        result = store.Get(string.Concat(name, ".", searchExtensions[j]));
+                        result = store.Get(string.Concat(lookupName, searchExtensionsWithDot[j]));
                         if (result != null)
                             return result;
                     }
@@ -199,19 +205,20 @@ namespace osu.Framework.IO.Stores
 
             if (usesDefaultFilenames)
             {
-                int extCount = searchExtensions.Count;
+                string lookupName = TransformLookupName(name);
+                int extCount = searchExtensionsWithDot.Count;
 
                 for (int i = 0; i < snapshot.Length; i++)
                 {
                     var store = snapshot[i];
 
-                    var result = store.GetStream(name);
+                    var result = store.GetStream(lookupName);
                     if (result != null)
                         return result;
 
                     for (int j = 0; j < extCount; j++)
                     {
-                        result = store.GetStream(string.Concat(name, ".", searchExtensions[j]));
+                        result = store.GetStream(string.Concat(lookupName, searchExtensionsWithDot[j]));
                         if (result != null)
                             return result;
                     }
@@ -269,7 +276,10 @@ namespace osu.Framework.IO.Stores
             extension = extension.Trim('.');
 
             if (!searchExtensions.Contains(extension))
+            {
                 searchExtensions.Add(extension);
+                searchExtensionsWithDot.Add("." + extension);
+            }
         }
 
         public virtual IEnumerable<string> GetAvailableResources()

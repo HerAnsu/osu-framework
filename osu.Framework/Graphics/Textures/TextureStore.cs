@@ -27,6 +27,7 @@ namespace osu.Framework.Graphics.Textures
 
         private readonly ResourceStore<TextureUpload> uploadStore = new ResourceStore<TextureUpload>();
         private readonly List<ITextureStore> nestedStores = new List<ITextureStore>();
+        private volatile ITextureStore[] nestedStoresSnapshot = Array.Empty<ITextureStore>();
 
         private readonly IRenderer renderer;
         private readonly TextureFilteringMode filteringMode;
@@ -91,7 +92,10 @@ namespace osu.Framework.Graphics.Textures
         public virtual void AddStore(ITextureStore store)
         {
             lock (nestedStores)
+            {
                 nestedStores.Add(store);
+                nestedStoresSnapshot = nestedStores.ToArray();
+            }
         }
 
         /// <summary>
@@ -101,7 +105,10 @@ namespace osu.Framework.Graphics.Textures
         public virtual void RemoveStore(ITextureStore store)
         {
             lock (nestedStores)
+            {
                 nestedStores.Remove(store);
+                nestedStoresSnapshot = nestedStores.ToArray();
+            }
         }
 
         private Texture loadRaw(TextureUpload upload, WrapMode wrapModeS = WrapMode.None, WrapMode wrapModeT = WrapMode.None)
@@ -168,13 +175,12 @@ namespace osu.Framework.Graphics.Textures
 
             if (texture == null)
             {
-                lock (nestedStores)
+                var snapshot = nestedStoresSnapshot;
+
+                for (int i = 0; i < snapshot.Length; i++)
                 {
-                    for (int i = 0; i < nestedStores.Count; i++)
-                    {
-                        if ((texture = nestedStores[i].Get(name, wrapModeS, wrapModeT)) != null)
-                            break;
-                    }
+                    if ((texture = snapshot[i].Get(name, wrapModeS, wrapModeT)) != null)
+                        break;
                 }
             }
 
@@ -187,13 +193,12 @@ namespace osu.Framework.Graphics.Textures
 
             if (stream == null)
             {
-                lock (nestedStores)
+                var snapshot = nestedStoresSnapshot;
+
+                for (int i = 0; i < snapshot.Length; i++)
                 {
-                    for (int i = 0; i < nestedStores.Count; i++)
-                    {
-                        if ((stream = nestedStores[i].GetStream(name)) != null)
-                            break;
-                    }
+                    if ((stream = snapshot[i].GetStream(name)) != null)
+                        break;
                 }
             }
 
@@ -211,7 +216,7 @@ namespace osu.Framework.Graphics.Textures
             if (string.IsNullOrEmpty(name)) return null;
 
             string key = wrapModeS == WrapMode.None && wrapModeT == WrapMode.None
-                ? string.Concat(name, ":wrap-0-0")
+                ? name
                 : $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
 
             // Fast path: check cache before contending on retrievalCompletionSources.

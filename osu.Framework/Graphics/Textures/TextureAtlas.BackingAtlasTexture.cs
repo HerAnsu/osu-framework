@@ -61,11 +61,14 @@ namespace osu.Framework.Graphics.Textures
 
                 int actualPadding = padding / (1 << upload.Level);
 
-                var data = upload.Data;
+                if (actualPadding > 0)
+                {
+                    var data = upload.Data;
 
-                uploadCornerPadding(data, middleBounds, actualPadding, wrapModeS != WrapMode.None && wrapModeT != WrapMode.None);
-                uploadHorizontalPadding(data, middleBounds, actualPadding, wrapModeS != WrapMode.None);
-                uploadVerticalPadding(data, middleBounds, actualPadding, wrapModeT != WrapMode.None);
+                    uploadCornerPadding(data, middleBounds, actualPadding, wrapModeS != WrapMode.None && wrapModeT != WrapMode.None);
+                    uploadHorizontalPadding(data, middleBounds, actualPadding, wrapModeS != WrapMode.None);
+                    uploadVerticalPadding(data, middleBounds, actualPadding, wrapModeT != WrapMode.None);
+                }
 
                 // Upload the middle part of the texture
                 // For a texture atlas, we don't care about opacity, so we avoid

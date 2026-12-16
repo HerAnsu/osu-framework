@@ -87,11 +87,31 @@ namespace osu.Framework.IO.Stores
         {
             this.LogIfNonBackgroundThread(name);
 
-            string[] split = name.Split('/');
-            for (int i = 0; i < split.Length - 1; i++)
-                split[i] = split[i].Replace('-', '_');
+            if (assembly == null)
+                return null;
 
-            return assembly?.GetManifestResourceStream($@"{prefix}.{string.Join('.', split)}");
+            string resourceName = string.Create(prefix.Length + 1 + name.Length, (prefix, name), static (span, state) =>
+            {
+                state.prefix.AsSpan().CopyTo(span);
+                int offset = state.prefix.Length;
+                span[offset++] = '.';
+
+                ReadOnlySpan<char> src = state.name.AsSpan();
+                int lastSlash = src.LastIndexOf('/');
+
+                for (int i = 0; i < src.Length; i++)
+                {
+                    char c = src[i];
+                    if (c == '/')
+                        c = '.';
+                    else if (c == '-' && i < lastSlash)
+                        c = '_';
+
+                    span[offset + i] = c;
+                }
+            });
+
+            return assembly.GetManifestResourceStream(resourceName);
         }
 
         #region IDisposable Support
