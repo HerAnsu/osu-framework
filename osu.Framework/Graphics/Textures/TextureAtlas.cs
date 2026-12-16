@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Primitives;
@@ -23,7 +24,15 @@ namespace osu.Framework.Graphics.Textures
         internal const int PADDING = (1 << IRenderer.MAX_MIPMAP_LEVELS) * Sprite.MAX_EDGE_SMOOTHNESS;
         internal const int WHITE_PIXEL_SIZE = 1;
 
-        private int currentRowMaxY;
+        private struct Shelf
+        {
+            public int Y;
+            public int Height;
+            public int UsedX;
+        }
+
+        private readonly List<Shelf> shelves = new List<Shelf>();
+        private int nextShelfY;
         private Texture? atlasTexture;
 
         private readonly IRenderer renderer;
@@ -32,8 +41,6 @@ namespace osu.Framework.Graphics.Textures
 
         private int maxFittableWidth => atlasWidth - PADDING * 2;
         private int maxFittableHeight => atlasHeight - PADDING * 2;
-
-        private Vector2I currentPosition;
 
         internal TextureWhitePixel WhitePixel
         {
@@ -73,21 +80,26 @@ namespace osu.Framework.Graphics.Textures
         {
             lock (textureRetrievalLock)
             {
-                currentRowMaxY = 0;
-                currentPosition = Vector2I.Zero;
+                shelves.Clear();
 
                 // We pass PADDING/2 as opposed to PADDING such that the padded region of each individual texture
                 // occupies half of the padded space.
                 atlasTexture = new BackingAtlasTexture(renderer, atlasWidth, atlasHeight, manualMipmaps, filteringMode, PADDING / 2);
 
                 RectangleI bounds = new RectangleI(0, 0, WHITE_PIXEL_SIZE, WHITE_PIXEL_SIZE);
-                currentRowMaxY = bounds.Bottom + PADDING;
 
                 using (var whiteTex = new TextureRegion(atlasTexture, bounds, WrapMode.Repeat, WrapMode.Repeat))
                     // Generate white padding as if the white texture was wrapped, even though it isn't
                     whiteTex.SetData(new TextureUpload(new Image<Rgba32>(SixLabors.ImageSharp.Configuration.Default, whiteTex.Width, whiteTex.Height, new Rgba32(Vector4.One))));
 
-                currentPosition = new Vector2I(PADDING + WHITE_PIXEL_SIZE, PADDING);
+                shelves.Add(new Shelf
+                {
+                    Y = PADDING,
+                    Height = 0,
+                    UsedX = PADDING + WHITE_PIXEL_SIZE,
+                });
+
+                nextShelfY = bounds.Bottom + PADDING;
             }
         }
 
@@ -110,8 +122,6 @@ namespace osu.Framework.Graphics.Textures
                 Debug.Assert(atlasTexture != null, "Atlas texture should not be null after findPosition().");
 
                 RectangleI bounds = new RectangleI(position.X, position.Y, width, height);
-                currentRowMaxY = Math.Max(currentRowMaxY, bounds.Bottom + PADDING);
-
                 return new TextureRegion(atlasTexture, bounds, wrapModeS, wrapModeT);
             }
         }
@@ -150,25 +160,74 @@ namespace osu.Framework.Graphics.Textures
                 Reset();
             }
 
-            if (currentPosition.Y + height + PADDING > atlasHeight)
+            int requiredWidth = width + PADDING;
+            int requiredHeight = height + PADDING;
+
+            while (true)
             {
+                Span<Shelf> shelfSpan = CollectionsMarshal.AsSpan(shelves);
+                int bestShelfIndex = -1;
+                int bestHeightWaste = int.MaxValue;
+                int lastShelfIndex = shelfSpan.Length - 1;
+
+                // Best-height-fit shelf packing: prefer tightest existing shelf that fits both width and height.
+                for (int i = 0; i < shelfSpan.Length; i++)
+                {
+                    ref Shelf shelf = ref shelfSpan[i];
+
+                    if (shelf.UsedX + requiredWidth > atlasWidth)
+                        continue;
+
+                    if (requiredHeight <= shelf.Height)
+                    {
+                        int waste = shelf.Height - requiredHeight;
+                        if (waste < bestHeightWaste)
+                        {
+                            bestHeightWaste = waste;
+                            bestShelfIndex = i;
+                            if (waste == 0)
+                                break;
+                        }
+                    }
+                    else if (i == lastShelfIndex && shelf.Y + requiredHeight <= atlasHeight && bestShelfIndex == -1)
+                    {
+                        // Bottom-most open shelf can grow vertically if no closed shelf fits.
+                        bestShelfIndex = i;
+                    }
+                }
+
+                if (bestShelfIndex >= 0)
+                {
+                    ref Shelf chosen = ref shelfSpan[bestShelfIndex];
+                    var pos = new Vector2I(chosen.UsedX, chosen.Y);
+                    chosen.UsedX += requiredWidth;
+
+                    if (requiredHeight > chosen.Height)
+                    {
+                        chosen.Height = requiredHeight;
+                        nextShelfY = Math.Max(nextShelfY, chosen.Y + chosen.Height);
+                    }
+
+                    return pos;
+                }
+
+                // Open a new shelf below existing shelves if vertical space remains.
+                if (nextShelfY + requiredHeight <= atlasHeight)
+                {
+                    int shelfY = nextShelfY;
+                    shelves.Add(new Shelf
+                    {
+                        Y = shelfY,
+                        Height = requiredHeight,
+                        UsedX = PADDING + requiredWidth,
+                    });
+                    nextShelfY = shelfY + requiredHeight;
+                    return new Vector2I(PADDING, shelfY);
+                }
+
                 Logger.Log($"TextureAtlas size exceeded {++exceedCount} time(s); generating new texture ({atlasWidth}x{atlasHeight})", LoggingTarget.Performance);
                 Reset();
             }
-
-            if (currentPosition.X + width + PADDING > atlasWidth)
-            {
-                int maxY = currentRowMaxY;
-                currentRowMaxY = 0;
-                currentPosition = new Vector2I(PADDING, maxY);
-
-                return findPosition(width, height);
-            }
-
-            var result = currentPosition;
-            currentPosition.X += width + PADDING;
-
-            return result;
         }
     }
 }

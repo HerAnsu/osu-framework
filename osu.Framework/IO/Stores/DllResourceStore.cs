@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,6 +20,7 @@ namespace osu.Framework.IO.Stores
     {
         private readonly Assembly assembly;
         private readonly string prefix;
+        private FrozenSet<string> manifestResourceNames;
 
         public DllResourceStore(string dllName)
         {
@@ -110,6 +112,10 @@ namespace osu.Framework.IO.Stores
                     span[offset + i] = c;
                 }
             });
+
+            manifestResourceNames ??= assembly.GetManifestResourceNames().ToFrozenSet(StringComparer.Ordinal);
+            if (!manifestResourceNames.Contains(resourceName))
+                return null;
 
             return assembly.GetManifestResourceStream(resourceName);
         }

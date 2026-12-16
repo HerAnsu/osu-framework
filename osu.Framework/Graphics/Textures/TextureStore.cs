@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Collections.Concurrent;
 using osu.Framework.IO.Stores;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -23,7 +24,7 @@ namespace osu.Framework.Graphics.Textures
     /// </summary>
     public class TextureStore : ITextureStore
     {
-        private readonly Dictionary<string, Texture> textureCache = new Dictionary<string, Texture>();
+        private readonly ConcurrentDictionary<string, Texture> textureCache = new ConcurrentDictionary<string, Texture>();
 
         private readonly ResourceStore<TextureUpload> uploadStore = new ResourceStore<TextureUpload>();
         private readonly List<ITextureStore> nestedStores = new List<ITextureStore>();
@@ -287,10 +288,7 @@ namespace osu.Framework.Graphics.Textures
         /// <param name="texture">The returned texture. Null if the texture did not exist in the cache.</param>
         /// <returns>Whether a cached texture was retrieved.</returns>
         protected virtual bool TryGetCached([NotNull] string lookupKey, [CanBeNull] out Texture texture)
-        {
-            lock (textureCache)
-                return textureCache.TryGetValue(lookupKey, out texture);
-        }
+            => textureCache.TryGetValue(lookupKey, out texture);
 
         /// <summary>
         /// Caches and returns the given texture.
@@ -300,10 +298,7 @@ namespace osu.Framework.Graphics.Textures
         /// <returns>The texture to be returned.</returns>
         [CanBeNull]
         protected virtual Texture CacheAndReturnTexture([NotNull] string lookupKey, [CanBeNull] Texture texture)
-        {
-            lock (textureCache)
-                return textureCache[lookupKey] = texture;
-        }
+            => textureCache[lookupKey] = texture;
 
         /// <summary>
         /// Disposes and removes a texture from the cache.
@@ -311,17 +306,11 @@ namespace osu.Framework.Graphics.Textures
         /// <param name="texture">The texture to purge from the cache.</param>
         protected void Purge(Texture texture)
         {
-            lock (textureCache)
+            if (textureCache.TryRemove(texture.LookupKey, out var tex) && tex != null)
             {
-                if (textureCache.TryGetValue(texture.LookupKey, out var tex))
-                {
-                    // we are doing this locally as right now, Textures don't dispose the underlying texture (leaving it to GC finalizers).
-                    // in the case of a purge operation we are pretty sure this is the intended behaviour.
-                    if (tex != null)
-                        new DisposableTexture(tex).Dispose();
-                }
-
-                textureCache.Remove(texture.LookupKey);
+                // we are doing this locally as right now, Textures don't dispose the underlying texture (leaving it to GC finalizers).
+                // in the case of a purge operation we are pretty sure this is the intended behaviour.
+                new DisposableTexture(tex).Dispose();
             }
         }
 

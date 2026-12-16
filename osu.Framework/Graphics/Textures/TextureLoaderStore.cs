@@ -20,12 +20,14 @@ namespace osu.Framework.Graphics.Textures
     public class TextureLoaderStore : IResourceStore<TextureUpload>
     {
         private readonly ResourceStore<byte[]> store;
+        private readonly bool usesDefaultImageLoader;
 
         public TextureLoaderStore(IResourceStore<byte[]> store)
         {
             this.store = new ResourceStore<byte[]>(store);
             this.store.AddExtension(@"png");
             this.store.AddExtension(@"jpg");
+            usesDefaultImageLoader = GetType() == typeof(TextureLoaderStore);
         }
 
         public Task<TextureUpload> GetAsync(string name, CancellationToken cancellationToken = default) =>
@@ -38,7 +40,7 @@ namespace osu.Framework.Graphics.Textures
                 using (var stream = store.GetStream(name))
                 {
                     if (stream != null)
-                        return new TextureUpload(ImageFromStream<Rgba32>(stream));
+                        return usesDefaultImageLoader ? TextureUpload.CreateFromStream(stream) : new TextureUpload(ImageFromStream<Rgba32>(stream));
                 }
             }
             catch

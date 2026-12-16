@@ -40,16 +40,18 @@ namespace osu.Framework.Graphics.Textures
         /// </summary>
         public RectangleI Bounds { get; set; }
 
-        public ReadOnlySpan<Rgba32> Data => pixelMemory.Span;
+        public ReadOnlySpan<Rgba32> Data => stbiImage != null ? MemoryMarshal.Cast<byte, Rgba32>(stbiImage.Data) : pixelMemory.Span;
 
-        public int Width => image?.Width ?? 0;
+        public int Width => stbiImage?.Width ?? image?.Width ?? 0;
 
-        public int Height => image?.Height ?? 0;
+        public int Height => stbiImage?.Height ?? image?.Height ?? 0;
 
         /// <summary>
         /// The backing texture. A handle is kept to avoid early GC.
         /// </summary>
         private readonly Image<Rgba32> image;
+
+        private readonly StbiImage stbiImage;
 
         private ReadOnlyPixelMemory<Rgba32> pixelMemory;
 
@@ -63,6 +65,11 @@ namespace osu.Framework.Graphics.Textures
             pixelMemory = image.CreateReadOnlyPixelMemory();
         }
 
+        private TextureUpload(StbiImage stbiImage)
+        {
+            this.stbiImage = stbiImage;
+        }
+
         /// <summary>
         /// Create an upload from an arbitrary image stream.
         /// Note that this bypasses per-platform image loading optimisations.
@@ -70,9 +77,18 @@ namespace osu.Framework.Graphics.Textures
         /// </summary>
         /// <param name="stream">The image content.</param>
         public TextureUpload(Stream stream)
-            : this(LoadFromStream<Rgba32>(stream))
         {
+            if (tryLoadStbiImage(stream, out StbiImage decoded))
+            {
+                stbiImage = decoded;
+                return;
+            }
+
+            image = Image.Load<Rgba32>(DECODER_OPTIONS, stream);
+            pixelMemory = image.CreateReadOnlyPixelMemory();
         }
+
+        internal static TextureUpload CreateFromStream(Stream stream) => new TextureUpload(stream);
 
         private static bool stbiNotFound;
 
@@ -95,9 +111,9 @@ namespace osu.Framework.Graphics.Textures
             return Image.Load<TPixel>(DECODER_OPTIONS, stream);
         }
 
-        private static bool loadUsingStbi<TPixel>(Stream stream, [CanBeNull] out Image<TPixel> image) where TPixel : unmanaged, IPixel<TPixel>
+        private static bool tryLoadStbiImage(Stream stream, [CanBeNull] out StbiImage stbiImage)
         {
-            image = null;
+            stbiImage = null;
             if (stbiNotFound)
                 return false;
 
@@ -111,11 +127,8 @@ namespace osu.Framework.Graphics.Textures
                     ReadOnlySpan<byte> span = segment.AsSpan(offset);
                     memoryStream.Position = memoryStream.Length;
 
-                    using (var stbiImage = Stbi.LoadFromMemory(span, 4))
-                    {
-                        image = Image.LoadPixelData(MemoryMarshal.Cast<byte, TPixel>(stbiImage.Data), stbiImage.Width, stbiImage.Height);
-                        return true;
-                    }
+                    stbiImage = Stbi.LoadFromMemory(span, 4);
+                    return true;
                 }
 
                 int remaining = (int)(stream.Length - initialPos);
@@ -126,11 +139,8 @@ namespace osu.Framework.Graphics.Textures
                     Span<byte> bufferSpan = rented.AsSpan(0, remaining);
                     stream.ReadExactly(bufferSpan);
 
-                    using (var stbiImage = Stbi.LoadFromMemory(bufferSpan, 4))
-                    {
-                        image = Image.LoadPixelData(MemoryMarshal.Cast<byte, TPixel>(stbiImage.Data), stbiImage.Width, stbiImage.Height);
-                        return true;
-                    }
+                    stbiImage = Stbi.LoadFromMemory(bufferSpan, 4);
+                    return true;
                 }
                 finally
                 {
@@ -146,6 +156,21 @@ namespace osu.Framework.Graphics.Textures
                 stream.Position = initialPos;
             }
 
+            return false;
+        }
+
+        private static bool loadUsingStbi<TPixel>(Stream stream, [CanBeNull] out Image<TPixel> image) where TPixel : unmanaged, IPixel<TPixel>
+        {
+            if (tryLoadStbiImage(stream, out StbiImage decoded))
+            {
+                using (decoded)
+                {
+                    image = Image.LoadPixelData(MemoryMarshal.Cast<byte, TPixel>(decoded.Data), decoded.Width, decoded.Height);
+                    return true;
+                }
+            }
+
+            image = null;
             return false;
         }
 
@@ -171,6 +196,7 @@ namespace osu.Framework.Graphics.Textures
             if (disposed)
                 return;
 
+            stbiImage?.Dispose();
             image?.Dispose();
             pixelMemory.Dispose();
 
