@@ -64,6 +64,12 @@ namespace osu.Framework.Lists
                 list.Clear();
         }
 
+        internal int CopyAliveTo(out T? single, out T[]? many)
+        {
+            lock (list)
+                return list.CopyAliveTo(out single, out many);
+        }
+
         /// <summary>
         /// Copies all currently alive items into a new array without boxing the enumerator.
         /// Returns <see cref="Array.Empty{T}"/> when empty.
@@ -72,15 +78,11 @@ namespace osu.Framework.Lists
         {
             lock (list)
             {
-                List<T>? items = null;
+                int count = list.CopyAliveTo(out T? single, out T[]? many);
+                if (count == 0)
+                    return Array.Empty<T>();
 
-                foreach (T item in list)
-                {
-                    items ??= new List<T>();
-                    items.Add(item);
-                }
-
-                return items != null ? items.ToArray() : Array.Empty<T>();
+                return count == 1 ? new[] { single! } : many!;
             }
         }
 

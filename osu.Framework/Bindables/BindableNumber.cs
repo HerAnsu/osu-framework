@@ -26,12 +26,14 @@ namespace osu.Framework.Bindables
             }
 
             precision = DefaultPrecision;
+            decimalPrecision = decimal.CreateTruncating(precision);
 
             // Re-apply the current value to apply the default precision value
             setValue(Value);
         }
 
         private T precision;
+        private decimal decimalPrecision;
 
         public T Precision
         {
@@ -57,6 +59,7 @@ namespace osu.Framework.Bindables
         internal void SetPrecision(T precision, bool updateCurrentValue, BindableNumber<T> source)
         {
             this.precision = precision;
+            decimalPrecision = decimal.CreateTruncating(precision);
             TriggerPrecisionChange(source);
 
             if (updateCurrentValue)
@@ -74,7 +77,14 @@ namespace osu.Framework.Bindables
 
         private void setValue(T value)
         {
-            decimal decPrecision = decimal.CreateTruncating(Precision);
+            // Fast path: integer bindables with precision == 1 need only range clamping (no 128-bit decimal division/rounding).
+            if (IsInteger && precision == T.One)
+            {
+                base.Value = T.Clamp(value, MinValue, MaxValue);
+                return;
+            }
+
+            decimal decPrecision = decimalPrecision;
 
             if (decPrecision > 0)
             {
@@ -101,9 +111,9 @@ namespace osu.Framework.Bindables
             get
             {
                 if (typeof(T) == typeof(float))
-                    return (T)(object)float.Epsilon;
+                    return T.CreateTruncating(float.Epsilon);
                 if (typeof(T) == typeof(double))
-                    return (T)(object)double.Epsilon;
+                    return T.CreateTruncating(double.Epsilon);
 
                 return T.One;
             }
@@ -191,13 +201,13 @@ namespace osu.Framework.Bindables
                 if (typeof(T) == typeof(double))
                 {
                     // Take 50% of the precision to ensure the value doesn't underflow and return true for non-default values.
-                    return Utils.Precision.AlmostEquals((double)(object)Value, (double)(object)Default, (double)(object)Precision / 2);
+                    return Utils.Precision.AlmostEquals(double.CreateTruncating(Value), double.CreateTruncating(Default), double.CreateTruncating(Precision) * 0.5);
                 }
 
                 if (typeof(T) == typeof(float))
                 {
                     // Take 50% of the precision to ensure the value doesn't underflow and return true for non-default values.
-                    return Utils.Precision.AlmostEquals((float)(object)Value, (float)(object)Default, (float)(object)Precision / 2);
+                    return Utils.Precision.AlmostEquals(float.CreateTruncating(Value), float.CreateTruncating(Default), float.CreateTruncating(Precision) * 0.5f);
                 }
 
                 return base.IsDefault;

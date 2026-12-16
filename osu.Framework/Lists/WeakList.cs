@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace osu.Framework.Lists
 {
@@ -81,10 +82,12 @@ namespace osu.Framework.Lists
 
         public bool Remove(WeakReference<T> weakReference)
         {
+            var span = CollectionsMarshal.AsSpan(list);
+
             for (int i = listStart; i < listEnd; i++)
             {
                 // Check if the object is valid.
-                if (list[i].Reference != weakReference)
+                if (span[i].Reference != weakReference)
                     continue;
 
                 RemoveAt(i - listStart);
@@ -140,10 +143,12 @@ namespace osu.Framework.Lists
 
         public bool Contains(WeakReference<T> weakReference)
         {
+            var span = CollectionsMarshal.AsSpan(list);
+
             for (int i = listStart; i < listEnd; i++)
             {
                 // Check if the object is valid.
-                if (list[i].Reference == weakReference)
+                if (span[i].Reference == weakReference)
                     return true;
             }
 
@@ -166,14 +171,92 @@ namespace osu.Framework.Lists
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
+        internal int CopyAliveTo(out T? single, out T[]? many)
+        {
+            trim();
+
+            int count = list.Count;
+
+            if (count == 0)
+            {
+                single = null;
+                many = null;
+                return 0;
+            }
+
+            var span = CollectionsMarshal.AsSpan(list);
+
+            if (count == 1)
+            {
+                if (span[0].Reference is { } reference && reference.TryGetTarget(out T? target))
+                {
+                    single = target;
+                    many = null;
+                    return 1;
+                }
+
+                single = null;
+                many = null;
+                return 0;
+            }
+
+            T[] result = new T[count];
+            int writeIdx = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (span[i].Reference is { } reference && reference.TryGetTarget(out T? target))
+                    result[writeIdx++] = target;
+            }
+
+            if (writeIdx == 0)
+            {
+                single = null;
+                many = null;
+                return 0;
+            }
+
+            if (writeIdx == 1)
+            {
+                single = result[0];
+                many = null;
+                return 1;
+            }
+
+            if (writeIdx < count)
+                Array.Resize(ref result, writeIdx);
+
+            single = null;
+            many = result;
+            return writeIdx;
+        }
+
         private void trim()
         {
             // Trim from the sides - items that have been removed.
-            list.RemoveRange(listEnd, list.Count - listEnd);
-            list.RemoveRange(0, listStart);
+            if (listEnd < list.Count)
+                list.RemoveRange(listEnd, list.Count - listEnd);
+            if (listStart > 0)
+                list.RemoveRange(0, listStart);
 
-            // Trim all items whose references are no longer alive.
-            list.RemoveAll(item => item.Reference == null || !item.Reference.TryGetTarget(out _));
+            // Trim all items whose references are no longer alive in-place without delegate invocations.
+            var span = CollectionsMarshal.AsSpan(list);
+            int writeIdx = 0;
+
+            for (int i = 0; i < span.Length; i++)
+            {
+                var reference = span[i].Reference;
+
+                if (reference != null && reference.TryGetTarget(out _))
+                {
+                    if (writeIdx != i)
+                        span[writeIdx] = span[i];
+                    writeIdx++;
+                }
+            }
+
+            if (writeIdx < span.Length)
+                list.RemoveRange(writeIdx, span.Length - writeIdx);
 
             // After the trim, the valid range represents the full list.
             listStart = 0;

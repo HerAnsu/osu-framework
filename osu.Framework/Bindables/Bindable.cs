@@ -387,10 +387,21 @@ namespace osu.Framework.Bindables
             if (Bindings == null)
                 return;
 
-            // ToArray required as this may be called from an async disposal thread.
+            // Snapshot required as this may be called from an async disposal thread.
             // This can lead to deadlocks since each child is also enumerating its Bindings.
-            foreach (var b in Bindings.ToArray())
-                UnbindFrom(b);
+            int count = Bindings.CopyAliveTo(out var single, out var many);
+
+            if (count == 0)
+                return;
+
+            if (count == 1)
+            {
+                UnbindFrom(single);
+                return;
+            }
+
+            for (int i = 0; i < many.Length; i++)
+                UnbindFrom(many[i]);
         }
 
         /// <summary>
@@ -484,15 +495,13 @@ namespace osu.Framework.Bindables
             if (Bindings == null)
                 return false;
 
-            bool found = false;
-
             foreach (var b in Bindings)
             {
-                if (b != source)
-                    found |= b.checkForLease(this);
+                if (b != source && b.checkForLease(this))
+                    return true;
             }
 
-            return found;
+            return false;
         }
 
         /// <summary>
