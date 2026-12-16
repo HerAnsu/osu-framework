@@ -98,7 +98,9 @@ namespace osu.Framework.Graphics.Containers
                         CornerRadius = Source.effectiveCornerRadius,
                         CornerExponent = Source.CornerExponent,
                         BorderThickness = Source.BorderThickness,
-                        BorderColour = Source.BorderColour,
+                        BorderColour = Source.BorderThickness > 0
+                            ? ColourInfo.Multiply(Source.BorderColour, DrawColourInfo.Colour)
+                            : Source.BorderColour,
                         // We are setting the linear blend range to the approximate size of a _pixel_ here.
                         // This results in the optimal trade-off between crispness and smoothness of the
                         // edges of the masked region according to sampling theory.
@@ -216,18 +218,7 @@ namespace osu.Framework.Graphics.Containers
                 drawEdgeEffect(renderer);
 
                 if (hasMaskingInfo)
-                {
-                    if (maskingInfo.BorderThickness > 0)
-                    {
-                        MaskingInfo info = maskingInfo;
-                        info.BorderColour = ColourInfo.Multiply(info.BorderColour, DrawColourInfo.Colour);
-                        renderer.PushMaskingInfo(in info);
-                    }
-                    else
-                    {
-                        renderer.PushMaskingInfo(in maskingInfo);
-                    }
-                }
+                    renderer.PushMaskingInfo(in maskingInfo);
 
                 if (Children != null)
                 {

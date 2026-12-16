@@ -287,7 +287,11 @@ namespace osu.Framework.Graphics.Rendering
         {
             RectangleF baseTexRect = texture.GetTextureRect(textureRect);
             texRect = baseTexRect;
-            inflationAmount = inflationPercentage.HasValue ? new Vector2(inflationPercentage.Value.X * texRect.Width, inflationPercentage.Value.Y * texRect.Height) : Vector2.Zero;
+
+            bool hasInflation = inflationPercentage.HasValue && (inflationPercentage.Value.X != 0 || inflationPercentage.Value.Y != 0);
+            inflationAmount = hasInflation
+                ? new Vector2(inflationPercentage!.Value.X * texRect.Width, inflationPercentage.Value.Y * texRect.Height)
+                : Vector2.Zero;
 
             // If clamp to edge is active, allow the texture coordinates to penetrate by half the repeated atlas margin width
             if (renderer.CurrentWrapModeS == WrapMode.ClampToEdge || renderer.CurrentWrapModeT == WrapMode.ClampToEdge)
@@ -305,7 +309,7 @@ namespace osu.Framework.Graphics.Rendering
             }
 
             RectangleF coordRect = textureCoords.HasValue ? texture.GetTextureRect(textureCoords) : baseTexRect;
-            inflatedCoordRect = inflationPercentage.HasValue ? coordRect.Inflate(inflationAmount) : coordRect;
+            inflatedCoordRect = hasInflation ? coordRect.Inflate(inflationAmount) : coordRect;
         }
 
         /// <summary>

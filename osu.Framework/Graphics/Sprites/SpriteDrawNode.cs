@@ -28,6 +28,7 @@ namespace osu.Framework.Graphics.Sprites
         protected Quad ConservativeScreenSpaceDrawQuad;
 
         private Vector2 inflationPercentage;
+        private RectangleF? textureCoordsOverride;
         private bool hasOpaqueInterior;
 
         public SpriteDrawNode(Sprite source)
@@ -54,12 +55,14 @@ namespace osu.Framework.Graphics.Sprites
                 TextureCoords = Texture != null
                     ? new RectangleF(0, 0, Texture.DisplayWidth, Texture.DisplayHeight)
                     : new RectangleF(0, 0, 1, 1);
+                textureCoordsOverride = null;
             }
             else
             {
                 TextureCoords = DrawRectangle.RelativeIn(drawTextureRect);
                 if (Texture != null)
                     TextureCoords *= new Vector2(Texture.DisplayWidth, Texture.DisplayHeight);
+                textureCoordsOverride = TextureCoords;
             }
 
             hasOpaqueInterior = DrawColourInfo.Colour.MinAlpha == 1
@@ -77,7 +80,7 @@ namespace osu.Framework.Graphics.Sprites
 
             renderer.DrawQuad(Texture, ScreenSpaceDrawQuad, DrawColourInfo.Colour, null, null,
                 inflationPercentage,
-                null, TextureCoords);
+                null, textureCoordsOverride);
         }
 
         protected virtual void BlitOpaqueInterior(IRenderer renderer)
@@ -88,7 +91,7 @@ namespace osu.Framework.Graphics.Sprites
             if (renderer.IsMaskingActive)
                 renderer.DrawClipped(ref ConservativeScreenSpaceDrawQuad, Texture, DrawColourInfo.Colour);
             else
-                renderer.DrawQuad(Texture, ConservativeScreenSpaceDrawQuad, DrawColourInfo.Colour, textureCoords: TextureCoords);
+                renderer.DrawQuad(Texture, ConservativeScreenSpaceDrawQuad, DrawColourInfo.Colour, textureCoords: textureCoordsOverride);
         }
 
         protected override void Draw(IRenderer renderer)

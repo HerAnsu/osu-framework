@@ -146,7 +146,18 @@ namespace osu.Framework.Graphics.Rendering
         private IVertexBatch? currentActiveBatch;
         private MaskingInfo currentMaskingInfo;
         private int lastActiveTextureUnit;
-        private bool globalUniformsChanged;
+        [Flags]
+        private enum GlobalUniformDirtyFlags : byte
+        {
+            None = 0,
+            Backbuffer = 1 << 0,
+            Projection = 1 << 1,
+            Masking = 1 << 2,
+            WrapMode = 1 << 3,
+            All = Backbuffer | Projection | Masking | WrapMode,
+        }
+
+        private GlobalUniformDirtyFlags globalUniformsDirty;
 
         private static readonly GlobalStatistic<int>[] flush_source_statistics;
 
@@ -186,6 +197,10 @@ namespace osu.Framework.Graphics.Rendering
 
             Initialise(graphicsSurface);
 
+            cachedGlobalUniformData.IsDepthRangeZeroToOne = IsDepthRangeZeroToOne;
+            cachedGlobalUniformData.IsClipSpaceYInverted = IsClipSpaceYInverted;
+            cachedGlobalUniformData.IsUvOriginTopLeft = IsUvOriginTopLeft;
+
             defaultQuadBatch = CreateQuadBatch<TexturedVertex2D>(100, 1000);
             resetScheduler.AddDelayed(disposalQueue.CheckPendingDisposals, 0, true);
 
@@ -222,7 +237,7 @@ namespace osu.Framework.Graphics.Rendering
                 }
             }
 
-            globalUniformsChanged = true;
+            globalUniformsDirty = GlobalUniformDirtyFlags.All;
             currentActiveBatch = null;
             CurrentBlendingParameters = new BlendingParameters();
             currentMaskingInfo = default;
@@ -635,7 +650,7 @@ namespace osu.Framework.Graphics.Rendering
 
             FlushCurrentBatch(FlushBatchSource.SetProjection);
 
-            globalUniformsChanged = true;
+            globalUniformsDirty |= GlobalUniformDirtyFlags.Projection;
             ProjectionMatrix = matrix;
         }
 
@@ -695,7 +710,7 @@ namespace osu.Framework.Graphics.Rendering
 
             // Masking is enabled for as long as any masking info is active that's not the default.
             IsMaskingActive = maskingStack.Count > 1;
-            globalUniformsChanged = true;
+            globalUniformsDirty |= GlobalUniformDirtyFlags.Masking;
         }
 
         #endregion
@@ -905,7 +920,7 @@ namespace osu.Framework.Graphics.Rendering
 
                 CurrentWrapModeS = wrapModeS;
                 CurrentWrapModeT = wrapModeT;
-                globalUniformsChanged = true;
+                globalUniformsDirty |= GlobalUniformDirtyFlags.WrapMode;
             }
         }
 
@@ -975,7 +990,7 @@ namespace osu.Framework.Graphics.Rendering
             FrameBuffer = frameBuffer;
 
             UsingBackbuffer = frameBuffer == null;
-            globalUniformsChanged = true;
+            globalUniformsDirty |= GlobalUniformDirtyFlags.Backbuffer;
         }
 
         /// <summary>
@@ -1005,52 +1020,70 @@ namespace osu.Framework.Graphics.Rendering
             if (Shader == null)
                 throw new InvalidOperationException("No shader bound.");
 
-            if (globalUniformsChanged)
+            if (globalUniformsDirty != GlobalUniformDirtyFlags.None)
             {
                 ref var u = ref cachedGlobalUniformData;
-                u.BackbufferDraw = UsingBackbuffer;
-                u.IsDepthRangeZeroToOne = IsDepthRangeZeroToOne;
-                u.IsClipSpaceYInverted = IsClipSpaceYInverted;
-                u.IsUvOriginTopLeft = IsUvOriginTopLeft;
-                u.ProjMatrix = ProjectionMatrix;
-                u.ToMaskingSpace = currentMaskingInfo.ToMaskingSpace;
-                u.IsMasking = IsMaskingActive;
-                u.CornerRadius = currentMaskingInfo.CornerRadius;
-                u.CornerExponent = currentMaskingInfo.CornerExponent;
-                u.MaskingRect = new Vector4(
-                    currentMaskingInfo.MaskingRect.Left,
-                    currentMaskingInfo.MaskingRect.Top,
-                    currentMaskingInfo.MaskingRect.Right,
-                    currentMaskingInfo.MaskingRect.Bottom);
-                u.BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange;
+                var dirty = globalUniformsDirty;
 
-                if (currentMaskingInfo.BorderThickness > 0)
+                if ((dirty & GlobalUniformDirtyFlags.Backbuffer) != 0)
+                    u.BackbufferDraw = UsingBackbuffer;
+
+                if ((dirty & GlobalUniformDirtyFlags.Projection) != 0)
+                    u.ProjMatrix = ProjectionMatrix;
+
+                if ((dirty & GlobalUniformDirtyFlags.Masking) != 0)
                 {
-                    var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
-                    var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
-                    var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
-                    var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
+                    u.IsMasking = IsMaskingActive;
 
-                    u.BorderColour = new Matrix4(
-                        tl.R, tl.G, tl.B, tl.A,
-                        bl.R, bl.G, bl.B, bl.A,
-                        tr.R, tr.G, tr.B, tr.A,
-                        br.R, br.G, br.B, br.A);
+                    if (IsMaskingActive)
+                    {
+                        u.ToMaskingSpace = currentMaskingInfo.ToMaskingSpace;
+                        u.CornerRadius = currentMaskingInfo.CornerRadius;
+                        u.CornerExponent = currentMaskingInfo.CornerExponent;
+                        u.MaskingRect = new Vector4(
+                            currentMaskingInfo.MaskingRect.Left,
+                            currentMaskingInfo.MaskingRect.Top,
+                            currentMaskingInfo.MaskingRect.Right,
+                            currentMaskingInfo.MaskingRect.Bottom);
+
+                        if (currentMaskingInfo.BorderThickness > 0)
+                        {
+                            u.BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange;
+
+                            var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
+                            var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
+                            var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
+                            var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
+
+                            u.BorderColour = new Matrix4(
+                                tl.R, tl.G, tl.B, tl.A,
+                                bl.R, bl.G, bl.B, bl.A,
+                                tr.R, tr.G, tr.B, tr.A,
+                                br.R, br.G, br.B, br.A);
+                        }
+                        else
+                        {
+                            u.BorderThickness = 0;
+                        }
+
+                        u.MaskingBlendRange = currentMaskingInfo.BlendRange;
+                        u.AlphaExponent = currentMaskingInfo.AlphaExponent;
+                        u.EdgeOffset = currentMaskingInfo.EdgeOffset;
+                        u.DiscardInner = currentMaskingInfo.Hollow;
+
+                        if (currentMaskingInfo.Hollow)
+                            u.InnerCornerRadius = currentMaskingInfo.HollowCornerRadius;
+                    }
                 }
 
-                u.MaskingBlendRange = currentMaskingInfo.BlendRange;
-                u.AlphaExponent = currentMaskingInfo.AlphaExponent;
-                u.EdgeOffset = currentMaskingInfo.EdgeOffset;
-                u.DiscardInner = currentMaskingInfo.Hollow;
-
-                if (currentMaskingInfo.Hollow)
-                    u.InnerCornerRadius = currentMaskingInfo.HollowCornerRadius;
-
-                u.WrapModeS = (int)CurrentWrapModeS;
-                u.WrapModeT = (int)CurrentWrapModeT;
+                if ((dirty & GlobalUniformDirtyFlags.WrapMode) != 0)
+                {
+                    u.WrapModeS = (int)CurrentWrapModeS;
+                    u.WrapModeT = (int)CurrentWrapModeT;
+                }
 
                 globalUniformBuffer!.Data = u;
-                globalUniformsChanged = false;
+                globalUniformsDirty = GlobalUniformDirtyFlags.None;
             }
 
             if (boundGlobalUniformBuffer != globalUniformBuffer)
@@ -1068,11 +1101,9 @@ namespace osu.Framework.Graphics.Rendering
 
         public void BindShader(IShader shader)
         {
-            bool alreadyBound = shaderStack.Count > 0 && shaderStack.Peek() == shader;
-
             shaderStack.Push(shader);
 
-            if (!alreadyBound)
+            if (shader != Shader)
                 setShader(shader);
         }
 
@@ -1082,7 +1113,9 @@ namespace osu.Framework.Graphics.Rendering
                 throw new InvalidOperationException("Attempting to unbind shader while isn't the latest bound shader.");
 
             shaderStack.Pop();
-            setShader(shaderStack.TryPeek(out var lastShader) ? lastShader : null);
+
+            if (shaderStack.TryPeek(out var lastShader) && lastShader != Shader)
+                setShader(lastShader);
         }
 
         private void setShader(IShader? shader)
