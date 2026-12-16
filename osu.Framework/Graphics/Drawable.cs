@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -681,20 +682,24 @@ namespace osu.Framework.Graphics
         {
             get
             {
+                Axes relPosAxes = RelativePositionAxes;
+                if (relPosAxes == Axes.None)
+                    return Position;
+
                 Vector2 offset = Vector2.Zero;
 
-                if (Parent != null && RelativePositionAxes != Axes.None)
+                if (Parent != null)
                 {
                     offset = Parent.RelativeChildOffset;
 
-                    if (!RelativePositionAxes.HasFlagFast(Axes.X))
+                    if (!relPosAxes.HasFlagFast(Axes.X))
                         offset.X = 0;
 
-                    if (!RelativePositionAxes.HasFlagFast(Axes.Y))
+                    if (!relPosAxes.HasFlagFast(Axes.Y))
                         offset.Y = 0;
                 }
 
-                return ApplyRelativeAxes(RelativePositionAxes, Position - offset, FillMode.Stretch);
+                return ApplyRelativeAxes(relPosAxes, Position - offset, FillMode.Stretch);
             }
         }
 
@@ -1195,13 +1200,15 @@ namespace osu.Framework.Graphics
         {
             get
             {
+                Anchor currentOrigin = Origin;
                 Vector2 result;
-                if (Origin == Anchor.Custom)
-                    result = customOrigin;
-                else if (Origin == Anchor.TopLeft)
+
+                if (currentOrigin == Anchor.TopLeft)
                     result = Vector2.Zero;
+                else if (currentOrigin == Anchor.Custom)
+                    result = customOrigin;
                 else
-                    result = computeAnchorPosition(LayoutSize, Origin);
+                    result = computeAnchorPosition(LayoutSize, currentOrigin);
 
                 return result - new Vector2(margin.Left, margin.Top);
             }
@@ -1293,7 +1300,18 @@ namespace osu.Framework.Graphics
         /// to the <see cref="Parent"/> in the coordinate system with origin at the top
         /// left corner of the <see cref="Parent"/>'s <see cref="DrawRectangle"/>.
         /// </summary>
-        public Vector2 AnchorPosition => RelativeAnchorPosition * Parent?.ChildSize ?? Vector2.Zero;
+        public Vector2 AnchorPosition
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get
+            {
+                if (anchor == Anchor.TopLeft)
+                    return Vector2.Zero;
+
+                CompositeDrawable p = Parent;
+                return p != null ? RelativeAnchorPosition * p.ChildSize : Vector2.Zero;
+            }
+        }
 
         /// <summary>
         /// Helper function to compute an absolute position given an absolute size and
@@ -1302,17 +1320,18 @@ namespace osu.Framework.Graphics
         /// <param name="size">Absolute size</param>
         /// <param name="anchor">Relative <see cref="Graphics.Anchor"/></param>
         /// <returns>Absolute position</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static Vector2 computeAnchorPosition(Vector2 size, Anchor anchor)
         {
             Vector2 result = Vector2.Zero;
 
             if (anchor.HasFlagFast(Anchor.x1))
-                result.X = size.X / 2f;
+                result.X = size.X * 0.5f;
             else if (anchor.HasFlagFast(Anchor.x2))
                 result.X = size.X;
 
             if (anchor.HasFlagFast(Anchor.y1))
-                result.Y = size.Y / 2f;
+                result.Y = size.Y * 0.5f;
             else if (anchor.HasFlagFast(Anchor.y2))
                 result.Y = size.Y;
 
