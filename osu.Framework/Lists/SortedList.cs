@@ -7,6 +7,8 @@ using osu.Framework.Extensions.TypeExtensions;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json;
 using osu.Framework.IO.Serialization;
 
@@ -18,15 +20,24 @@ namespace osu.Framework.Lists
 
         public IComparer<T> Comparer { get; }
 
-        public int Count => list.Count;
+        public int Count
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => list.Count;
+        }
 
         bool ICollection<T>.IsReadOnly => ((ICollection<T>)list).IsReadOnly;
 
         public T this[int index]
         {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => list[index];
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             set => list[index] = value;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal ReadOnlySpan<T> AsSpan() => CollectionsMarshal.AsSpan(list);
 
         /// <summary>
         /// Constructs a new <see cref="SortedList{T}"/> with the default <typeparamref name="T"/> comparer.

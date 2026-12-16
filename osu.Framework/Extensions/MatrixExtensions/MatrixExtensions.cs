@@ -12,12 +12,21 @@ namespace osu.Framework.Extensions.MatrixExtensions
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void TranslateFromLeft(ref Matrix3 m, Vector2 v)
         {
-            m.Row2 += m.Row0 * v.X + m.Row1 * v.Y;
+            m.M31 += m.M11 * v.X + m.M21 * v.Y;
+            m.M32 += m.M12 * v.X + m.M22 * v.Y;
+            m.M33 += m.M13 * v.X + m.M23 * v.Y;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void TranslateFromRight(ref Matrix3 m, Vector2 v)
         {
+            if (m.M13 == 0f && m.M23 == 0f && m.M33 == 1f)
+            {
+                m.M31 += v.X;
+                m.M32 += v.Y;
+                return;
+            }
+
             //m.Column0 += m.Column2 * v.X;
             m.M11 += m.M13 * v.X;
             m.M21 += m.M23 * v.X;
@@ -98,6 +107,7 @@ namespace osu.Framework.Extensions.MatrixExtensions
         /// </summary>
         /// <param name="m">The matrix to apply the shearing operation to.</param>
         /// <param name="v">The X and Y amounts of shearing.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ShearFromLeft(ref Matrix3 m, Vector2 v)
         {
             Vector3 row0 = m.Row0 + m.Row1 * v.Y + m.Row0 * v.X * v.Y;
@@ -112,6 +122,7 @@ namespace osu.Framework.Extensions.MatrixExtensions
         /// </summary>
         /// <param name="m">The matrix to apply the shearing operation to.</param>
         /// <param name="v">The X and Y amounts of shearing.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ShearFromRight(ref Matrix3 m, Vector2 v)
         {
             float xy = v.X * v.Y;

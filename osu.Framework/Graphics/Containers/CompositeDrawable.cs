@@ -978,14 +978,14 @@ namespace osu.Framework.Graphics.Containers
             if (IsMaskedAway)
                 return true;
 
-            int count = aliveInternalChildren.Count;
-            if (count == 0)
+            ReadOnlySpan<Drawable> children = aliveInternalChildren.AsSpan();
+            if (children.Length == 0)
                 return true;
 
             if (RequiresChildrenUpdate)
             {
-                for (int i = 0; i < count; i++)
-                    aliveInternalChildren[i].UpdateSubTreeMasking();
+                for (int i = 0; i < children.Length; i++)
+                    children[i].UpdateSubTreeMasking();
             }
 
             return true;
@@ -1074,9 +1074,10 @@ namespace osu.Framework.Graphics.Containers
 
             bool hasDrawSize = (invalidation & Invalidation.DrawSize) > 0;
 
-            for (int i = 0; i < count; ++i)
+            ReadOnlySpan<Drawable> childrenSpan = targetChildren.AsSpan();
+            for (int i = 0; i < childrenSpan.Length; ++i)
             {
-                Drawable c = targetChildren[i];
+                Drawable c = childrenSpan[i];
 
                 Invalidation childInvalidation = baseChildInvalidation;
 
@@ -1178,9 +1179,9 @@ namespace osu.Framework.Graphics.Containers
         /// <param name="target">The target list to fill with DrawNodes.</param>
         private static void addFromComposite(ulong frame, int treeIndex, bool forceNewDrawNode, ref int j, CompositeDrawable parentComposite, List<DrawNode> target)
         {
-            SortedList<Drawable> children = parentComposite.aliveInternalChildren;
+            ReadOnlySpan<Drawable> children = parentComposite.aliveInternalChildren.AsSpan();
 
-            for (int i = 0; i < children.Count; ++i)
+            for (int i = 0; i < children.Length; ++i)
             {
                 Drawable drawable = children[i];
 
@@ -1940,9 +1941,10 @@ namespace osu.Framework.Graphics.Containers
                 Vector2 maxBoundSize = Vector2.Zero;
 
                 // Find the maximum width/height of children
-                for (int i = 0; i < aliveInternalChildren.Count; i++)
+                ReadOnlySpan<Drawable> children = aliveInternalChildren.AsSpan();
+                for (int i = 0; i < children.Length; i++)
                 {
-                    Drawable c = aliveInternalChildren[i];
+                    Drawable c = children[i];
                     if (!c.IsPresent)
                         continue;
 

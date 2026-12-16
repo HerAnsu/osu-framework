@@ -167,7 +167,11 @@ namespace osu.Framework.Graphics.Transforms
 
             // collection may grow due to abort / completion events.
             for (int i = 0; i < targetGroupingTrackers.Count; i++)
-                targetGroupingTrackers[i].UpdateTransforms(time, rewinding);
+            {
+                var tracker = targetGroupingTrackers[i];
+                if (tracker.TransformCount > 0)
+                    tracker.UpdateTransforms(in time, rewinding);
+            }
         }
 
         /// <summary>

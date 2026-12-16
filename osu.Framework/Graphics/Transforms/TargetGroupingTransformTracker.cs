@@ -22,13 +22,19 @@ namespace osu.Framework.Graphics.Transforms
         /// </summary>
         public IReadOnlyList<Transform> Transforms => transforms;
 
+        internal int TransformCount
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            get => transforms.Count;
+        }
+
         internal double UpdateLatestTransformEndTime(double max)
         {
-            int count = transforms.Count;
+            ReadOnlySpan<Transform> span = transforms.AsSpan();
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < span.Length; i++)
             {
-                double endTime = transforms[i].EndTime;
+                double endTime = span[i].EndTime;
                 if (endTime > max)
                     max = endTime + 1; //adding 1ms here ensures we can expire on the current frame without issue.
             }
@@ -256,7 +262,8 @@ namespace osu.Framework.Graphics.Transforms
                     setLastAppliedIndex(t.TargetMember, i + 1);
             }
 
-            invokePendingRemovalActions();
+            if (removalActions != null)
+                invokePendingRemovalActions();
         }
 
         /// <summary>
@@ -298,7 +305,8 @@ namespace osu.Framework.Graphics.Transforms
                 }
             }
 
-            invokePendingRemovalActions();
+            if (removalActions != null)
+                invokePendingRemovalActions();
         }
 
         /// <summary>
@@ -374,7 +382,8 @@ namespace osu.Framework.Graphics.Transforms
                 }
             }
 
-            invokePendingRemovalActions();
+            if (removalActions != null)
+                invokePendingRemovalActions();
         }
 
         /// <summary>
