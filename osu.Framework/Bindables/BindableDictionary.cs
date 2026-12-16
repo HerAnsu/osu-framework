@@ -27,10 +27,10 @@ namespace osu.Framework.Bindables
 
         private readonly Dictionary<TKey, TValue> collection;
 
-        private readonly Cached<WeakReference<BindableDictionary<TKey, TValue>>> weakReferenceCache = new Cached<WeakReference<BindableDictionary<TKey, TValue>>>();
+        private WeakReference<BindableDictionary<TKey, TValue>>? weakReferenceInstance;
 
         private WeakReference<BindableDictionary<TKey, TValue>> weakReference
-            => weakReferenceCache.IsValid ? weakReferenceCache.Value : weakReferenceCache.Value = new WeakReference<BindableDictionary<TKey, TValue>>(this);
+            => weakReferenceInstance ??= new WeakReference<BindableDictionary<TKey, TValue>>(this);
 
         private LockedWeakList<BindableDictionary<TKey, TValue>>? bindings;
 
@@ -82,7 +82,8 @@ namespace osu.Framework.Bindables
                 }
             }
 
-            notifyDictionaryChanged(new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Add, new KeyValuePair<TKey, TValue>(key, value)));
+            if (CollectionChanged != null)
+                notifyDictionaryChanged(new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Add, new KeyValuePair<TKey, TValue>(key, value)));
         }
 
         public bool ContainsKey(TKey key) => collection.ContainsKey(key);
@@ -115,7 +116,8 @@ namespace osu.Framework.Bindables
                 }
             }
 
-            notifyDictionaryChanged(new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Remove, new KeyValuePair<TKey, TValue>(key, value)));
+            if (CollectionChanged != null)
+                notifyDictionaryChanged(new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Remove, new KeyValuePair<TKey, TValue>(key, value)));
 
             return true;
         }
@@ -149,9 +151,12 @@ namespace osu.Framework.Bindables
                 }
             }
 
-            notifyDictionaryChanged(hasPreviousValue
-                ? new NotifyDictionaryChangedEventArgs<TKey, TValue>(new KeyValuePair<TKey, TValue>(key, value), new KeyValuePair<TKey, TValue>(key, lastValue!))
-                : new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Add, new KeyValuePair<TKey, TValue>(key, value)));
+            if (CollectionChanged != null)
+            {
+                notifyDictionaryChanged(hasPreviousValue
+                    ? new NotifyDictionaryChangedEventArgs<TKey, TValue>(new KeyValuePair<TKey, TValue>(key, value), new KeyValuePair<TKey, TValue>(key, lastValue!))
+                    : new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Add, new KeyValuePair<TKey, TValue>(key, value)));
+            }
         }
 
         public ICollection<TKey> Keys => collection.Keys;
@@ -177,7 +182,7 @@ namespace osu.Framework.Bindables
                 return;
 
             // Preserve items for subscribers
-            var clearedItems = collection.ToArray();
+            KeyValuePair<TKey, TValue>[]? clearedItems = CollectionChanged != null ? collection.ToArray() : null;
 
             collection.Clear();
 
@@ -192,7 +197,8 @@ namespace osu.Framework.Bindables
                 }
             }
 
-            notifyDictionaryChanged(new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Remove, clearedItems));
+            if (clearedItems != null)
+                notifyDictionaryChanged(new NotifyDictionaryChangedEventArgs<TKey, TValue>(NotifyDictionaryChangedAction.Remove, clearedItems));
         }
 
         bool IDictionary.Contains(object key)

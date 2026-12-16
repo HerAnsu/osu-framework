@@ -194,6 +194,21 @@ namespace osu.Framework.Bindables
 
         public new BindableNumber<T> GetUnboundCopy() => (BindableNumber<T>)base.GetUnboundCopy();
 
+        public override float NormalizedValue
+        {
+            get
+            {
+                float min = float.CreateTruncating(MinValue);
+                float max = float.CreateTruncating(MaxValue);
+
+                if (max - min == 0)
+                    return 1;
+
+                float val = float.CreateTruncating(Value);
+                return (val - min) / (max - min);
+            }
+        }
+
         public override bool IsDefault
         {
             get

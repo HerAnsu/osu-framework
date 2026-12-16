@@ -43,8 +43,10 @@ namespace osu.Framework.Allocation
 
         public override bool Equals(object obj) => obj is CacheInfo cacheInfo && Equals(cacheInfo);
 
-        public bool Equals(CacheInfo other) => Name == other.Name && Parent == other.Parent && Type == other.Type;
+        public bool Equals(CacheInfo other) => Type == other.Type && Parent == other.Parent && Name == other.Name;
 
-        public override int GetHashCode() => HashCode.Combine(Name, Parent, Type);
+        public override int GetHashCode() => Name == null && Parent == null
+            ? (Type?.GetHashCode() ?? 0)
+            : HashCode.Combine(Name, Parent, Type);
     }
 }

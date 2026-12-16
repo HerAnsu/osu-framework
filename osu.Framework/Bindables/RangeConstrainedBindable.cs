@@ -74,7 +74,7 @@ namespace osu.Framework.Bindables
             setValue(defaultValue);
         }
 
-        public float NormalizedValue
+        public virtual float NormalizedValue
         {
             get
             {
