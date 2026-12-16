@@ -158,10 +158,8 @@ namespace osu.Framework.Allocation
 
             // We can theoretically make this work by adding a nested dependency container. That would be a pretty big change though.
             // For now, let's throw an exception as this leads to unexpected behaviours (depends on ordering of processing of attributes vs CreateChildDependencies).
-            if (cache.TryGetValue(info, out _))
+            if (!cache.TryAdd(info, instance))
                 throw new TypeAlreadyCachedException(info);
-
-            cache[info] = instance;
         }
 
         public object Get(Type type)
@@ -171,10 +169,22 @@ namespace osu.Framework.Allocation
         {
             info = info.WithType(type.GetUnderlyingNullableType() ?? type);
 
-            if (cache.TryGetValue(info, out object existing))
-                return existing;
+            DependencyContainer current = this;
 
-            return parentContainer?.Get(type, info);
+            while (true)
+            {
+                if (current.cache.Count > 0 && current.cache.TryGetValue(info, out object existing))
+                    return existing;
+
+                var parent = current.parentContainer;
+                if (parent == null)
+                    return null;
+
+                if (parent is DependencyContainer parentDc)
+                    current = parentDc;
+                else
+                    return parent.Get(type, info);
+            }
         }
 
         /// <summary>

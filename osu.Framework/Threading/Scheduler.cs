@@ -92,7 +92,6 @@ namespace osu.Framework.Threading
         internal bool IsMainThread => isCurrentThread?.Invoke() ?? true;
 
         private readonly List<ScheduledDelegate> tasksToSchedule = new List<ScheduledDelegate>();
-        private readonly List<ScheduledDelegate> tasksToRemove = new List<ScheduledDelegate>();
 
         /// <summary>
         /// Run any pending work tasks.
@@ -134,49 +133,55 @@ namespace osu.Framework.Threading
 
         private void queueTimedTasks()
         {
+            int count = timedTasks.Count;
+
             // Already checked before this method is called, but helps with path prediction?
-            if (timedTasks.Count != 0)
+            if (count != 0)
             {
                 double currentTimeLocal = currentTime;
+                int dueCount = 0;
 
-                foreach (var sd in timedTasks)
+                for (int i = 0; i < count; i++)
                 {
-                    if (sd.ExecutionTime <= currentTimeLocal)
+                    var sd = timedTasks[i];
+
+                    if (sd.ExecutionTime > currentTimeLocal)
+                        break;
+
+                    dueCount++;
+
+                    if (sd.Cancelled) continue;
+
+                    if (sd.RepeatInterval == 0)
                     {
-                        tasksToRemove.Add(sd);
-
-                        if (sd.Cancelled) continue;
-
-                        if (sd.RepeatInterval == 0)
-                        {
-                            // handling of every-frame tasks is slightly different to reduce overhead.
-                            perUpdateTasks.Add(sd);
-                            continue;
-                        }
-
-                        if (sd.RepeatInterval > 0)
-                        {
-                            if (timedTasks.Count > LOG_EXCESSSIVE_QUEUE_LENGTH_INTERVAL)
-                                throw new ArgumentException("Too many timed tasks are in the queue!");
-
-                            // schedule the next repeat of the task.
-                            sd.SetNextExecution(currentTimeLocal);
-                            tasksToSchedule.Add(sd);
-                        }
-
-                        if (!sd.Completed) enqueue(sd);
+                        // handling of every-frame tasks is slightly different to reduce overhead.
+                        perUpdateTasks.Add(sd);
+                        continue;
                     }
+
+                    if (sd.RepeatInterval > 0)
+                    {
+                        if (count > LOG_EXCESSSIVE_QUEUE_LENGTH_INTERVAL)
+                            throw new ArgumentException("Too many timed tasks are in the queue!");
+
+                        // schedule the next repeat of the task.
+                        sd.SetNextExecution(currentTimeLocal);
+                        tasksToSchedule.Add(sd);
+                    }
+
+                    if (!sd.Completed) enqueue(sd);
                 }
 
-                foreach (var t in tasksToRemove)
-                    timedTasks.Remove(t);
+                if (dueCount > 0)
+                    timedTasks.RemoveRange(0, dueCount);
 
-                tasksToRemove.Clear();
+                if (tasksToSchedule.Count > 0)
+                {
+                    for (int i = 0; i < tasksToSchedule.Count; i++)
+                        timedTasks.AddInPlace(tasksToSchedule[i]);
 
-                foreach (var t in tasksToSchedule)
-                    timedTasks.AddInPlace(t);
-
-                tasksToSchedule.Clear();
+                    tasksToSchedule.Clear();
+                }
             }
         }
 
@@ -349,13 +354,14 @@ namespace osu.Framework.Threading
         {
             lock (queueLock)
             {
-                var existing = runQueue.OfType<ScheduledDelegateWithData<T>>().SingleOrDefault(sd => sd.Task == task);
-
-                if (existing != null)
+                foreach (var sd in runQueue)
                 {
-                    // ensure the single queued instance always has the most recent data.
-                    existing.Data = data;
-                    return false;
+                    if (sd is ScheduledDelegateWithData<T> existing && existing.Task == task)
+                    {
+                        // ensure the single queued instance always has the most recent data.
+                        existing.Data = data;
+                        return false;
+                    }
                 }
 
                 enqueue(new ScheduledDelegateWithData<T>(task, data));
@@ -374,8 +380,11 @@ namespace osu.Framework.Threading
         {
             lock (queueLock)
             {
-                if (runQueue.Any(sd => sd.Task == task))
-                    return false;
+                foreach (var sd in runQueue)
+                {
+                    if (sd.Task == task)
+                        return false;
+                }
 
                 enqueue(new ScheduledDelegate(task));
             }
