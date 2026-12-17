@@ -42,12 +42,13 @@ namespace osu.Framework.Graphics.Rendering
 
             float midTexX = (inflatedCoordRect.Left + inflatedCoordRect.Right) * 0.5f;
             Vector2 midBottomPos = (vertexTriangle.P1 + vertexTriangle.P2) * 0.5f;
+            IVertexBatch<TexturedVertex2D>? targetBatch = resolveTargetBatch(renderer, null, vertexAction);
 
             if (drawColour.HasSingleColour)
             {
                 vertex.Colour = drawColour.TopLeft.SRGB;
 
-                if (vertexAction == null)
+                if (targetBatch != null)
                 {
                     var v0 = vertex;
                     v0.Position = vertexTriangle.P0;
@@ -65,13 +66,13 @@ namespace osu.Framework.Graphics.Rendering
                     v3.Position = vertexTriangle.P2;
                     v3.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
 
-                    addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
+                    addQuadToBatch(targetBatch, in v0, in v1, in v2, in v3);
                 }
                 else
                 {
                     vertex.Position = vertexTriangle.P0;
                     vertex.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Top);
-                    vertexAction(vertex);
+                    vertexAction!(vertex);
 
                     vertex.Position = vertexTriangle.P1;
                     vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
@@ -95,7 +96,7 @@ namespace osu.Framework.Graphics.Rendering
                 SRGBColour topColour = (drawColour.TopLeft + drawColour.TopRight) / 2;
                 SRGBColour bottomColour = (drawColour.BottomLeft + drawColour.BottomRight) / 2;
 
-                if (vertexAction == null)
+                if (targetBatch != null)
                 {
                     var v0 = vertex;
                     v0.Position = vertexTriangle.P0;
@@ -117,14 +118,14 @@ namespace osu.Framework.Graphics.Rendering
                     v3.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
                     v3.Colour = drawColour.BottomRight.SRGB;
 
-                    addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
+                    addQuadToBatch(targetBatch, in v0, in v1, in v2, in v3);
                 }
                 else
                 {
                     vertex.Position = vertexTriangle.P0;
                     vertex.TexturePosition = new Vector2(midTexX, inflatedCoordRect.Top);
                     vertex.Colour = topColour.SRGB;
-                    vertexAction(vertex);
+                    vertexAction!(vertex);
 
                     vertex.Position = vertexTriangle.P1;
                     vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
@@ -190,7 +191,7 @@ namespace osu.Framework.Graphics.Rendering
                 new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
                 blendRange);
 
-            IVertexBatch<TexturedVertex2D>? targetBatch = vertexBatch ?? (vertexAction == null ? renderer.DefaultQuadBatch : null);
+            IVertexBatch<TexturedVertex2D>? targetBatch = resolveTargetBatch(renderer, vertexBatch, vertexAction);
 
             if (drawColour.HasSingleColour)
             {
@@ -375,6 +376,21 @@ namespace osu.Framework.Graphics.Rendering
 
             if (area > 0)
                 FrameStatistics.Add(StatisticsCounterType.Pixels, area * 2);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static IVertexBatch<TexturedVertex2D>? resolveTargetBatch(IRenderer renderer, IVertexBatch<TexturedVertex2D>? explicitBatch, Action<TexturedVertex2D>? vertexAction)
+        {
+            if (explicitBatch != null)
+                return explicitBatch;
+
+            if (vertexAction == null)
+                return renderer.DefaultQuadBatch;
+
+            if (vertexAction.Target is IVertexBatch<TexturedVertex2D> actionBatch && ReferenceEquals(vertexAction, actionBatch.AddAction))
+                return actionBatch;
+
+            return null;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

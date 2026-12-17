@@ -67,6 +67,40 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             return isNewVertex;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool SetQuad(int startVertexIndex, in T v0, in T v1, in T v2, in T v3, out int firstChanged, out int lastChanged)
+        {
+            if (stagingBuffer == null || LastUseFrameIndex != renderer.FrameIndex)
+                ensureActiveForFrame();
+
+            Span<T> slice = stagingBuffer!.Data.Slice(startVertexIndex, 4);
+
+            bool isTail = startVertexIndex + 3 > lastWrittenVertexIndex;
+            bool c0 = (isTail && startVertexIndex > lastWrittenVertexIndex) || !slice[0].Equals(v0);
+            bool c1 = (isTail && startVertexIndex + 1 > lastWrittenVertexIndex) || !slice[1].Equals(v1);
+            bool c2 = (isTail && startVertexIndex + 2 > lastWrittenVertexIndex) || !slice[2].Equals(v2);
+            bool c3 = isTail || !slice[3].Equals(v3);
+
+            slice[0] = v0;
+            slice[1] = v1;
+            slice[2] = v2;
+            slice[3] = v3;
+
+            if (isTail)
+                lastWrittenVertexIndex = startVertexIndex + 3;
+
+            if (c0 | c1 | c2 | c3)
+            {
+                firstChanged = c0 ? startVertexIndex : c1 ? startVertexIndex + 1 : c2 ? startVertexIndex + 2 : startVertexIndex + 3;
+                lastChanged = c3 ? startVertexIndex + 4 : c2 ? startVertexIndex + 3 : c1 ? startVertexIndex + 2 : startVertexIndex + 1;
+                return true;
+            }
+
+            firstChanged = 0;
+            lastChanged = 0;
+            return false;
+        }
+
         public void UpdateRange(int startIndex, int endIndex)
         {
             if (buffer == null)

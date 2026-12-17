@@ -8,6 +8,9 @@ namespace osu.Framework.Graphics.Textures
     internal class TextureWhitePixel : TextureRegion
     {
         private readonly float smallestPixelTenth;
+        private RectangleF lastBaseRect;
+        private RectangleF cachedWhiteRect;
+        private bool hasCachedWhiteRect;
 
         public TextureWhitePixel(Texture texture)
             : base(texture, new RectangleI(0, 0, 1, 1), texture.WrapModeS, texture.WrapModeT)
@@ -21,6 +24,19 @@ namespace osu.Framework.Graphics.Textures
             // We need non-zero texture bounds for EdgeSmoothness to work correctly.
             // Let's be very conservative and use a tenth of the size of a pixel in the
             // largest possible texture.
+            if (!area.HasValue)
+            {
+                RectangleF baseRect = base.GetTextureRect(null);
+
+                if (hasCachedWhiteRect && baseRect.Equals(lastBaseRect))
+                    return cachedWhiteRect;
+
+                lastBaseRect = baseRect;
+                cachedWhiteRect = baseRect * smallestPixelTenth;
+                hasCachedWhiteRect = true;
+                return cachedWhiteRect;
+            }
+
             return base.GetTextureRect(area) * smallestPixelTenth;
         }
     }

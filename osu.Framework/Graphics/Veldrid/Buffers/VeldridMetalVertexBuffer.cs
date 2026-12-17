@@ -48,6 +48,22 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             return false;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public unsafe bool SetQuad(int startVertexIndex, in T v0, in T v1, in T v2, in T v3, out int firstChanged, out int lastChanged)
+        {
+            if (sharedBuffer == null)
+                initialiseBuffer();
+
+            sharedBufferMemory[startVertexIndex] = v0;
+            sharedBufferMemory[startVertexIndex + 1] = v1;
+            sharedBufferMemory[startVertexIndex + 2] = v2;
+            sharedBufferMemory[startVertexIndex + 3] = v3;
+
+            firstChanged = 0;
+            lastChanged = 0;
+            return false;
+        }
+
         private unsafe void initialiseBuffer()
         {
             sharedBuffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(VeldridVertexUtils<T>.STRIDE * Size), BufferUsage.VertexBuffer | BufferUsage.Dynamic));
