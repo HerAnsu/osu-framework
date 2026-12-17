@@ -349,7 +349,7 @@ namespace osu.Framework.Audio.Track
 
         private double currentTime;
 
-        public override double CurrentTime => currentTime;
+        public override double CurrentTime => Volatile.Read(ref currentTime);
 
         private volatile bool isRunning;
 

@@ -75,10 +75,19 @@ namespace osu.Framework.Audio
 
         internal void InvalidateState(ValueChangedEvent<double> valueChangedEvent = default)
         {
+            OnAdjustmentsInvalidated();
+
             if (CanPerformInline)
                 OnStateChanged();
             else
                 invalidationPending = true;
+        }
+
+        /// <summary>
+        /// Called synchronously whenever any aggregate adjustment changes, on the mutating thread.
+        /// </summary>
+        protected virtual void OnAdjustmentsInvalidated()
+        {
         }
 
         internal virtual void OnStateChanged()

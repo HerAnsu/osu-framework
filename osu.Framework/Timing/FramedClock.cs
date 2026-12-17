@@ -34,7 +34,28 @@ namespace osu.Framework.Timing
 
         public double FramesPerSecond { get; private set; }
 
-        public double Jitter { get; private set; }
+        private double jitter;
+        private bool trackJitter;
+        private bool jitterDirty;
+
+        public double Jitter
+        {
+            get
+            {
+                if (!trackJitter)
+                {
+                    trackJitter = true;
+
+                    if (jitterDirty)
+                    {
+                        jitter = computeJitter();
+                        jitterDirty = false;
+                    }
+                }
+
+                return jitter;
+            }
+        }
 
         public virtual double CurrentTime { get; protected set; }
 
@@ -49,6 +70,7 @@ namespace osu.Framework.Timing
         public bool IsRunning => Source.IsRunning;
 
         private readonly bool processSource;
+        private IFrameBasedClock? framedSource;
 
         private double timeUntilNextCalculation;
         private double timeSinceLastCalculation;
@@ -59,16 +81,19 @@ namespace osu.Framework.Timing
         public void ChangeSource(IClock source)
         {
             Source = source;
+            framedSource = processSource ? source as IFrameBasedClock : null;
             CurrentTime = LastFrameTime = source.CurrentTime;
         }
 
         public virtual void ProcessFrame()
         {
-            betweenFrameTimes[totalFramesProcessed % betweenFrameTimes.Length] = CurrentTime - LastFrameTime;
+            double currentTime = CurrentTime;
+            double elapsed = currentTime - LastFrameTime;
+
+            betweenFrameTimes[(int)totalFramesProcessed & (betweenFrameTimes.Length - 1)] = elapsed;
             totalFramesProcessed++;
 
-            if (processSource && Source is IFrameBasedClock framedSource)
-                framedSource.ProcessFrame();
+            framedSource?.ProcessFrame();
 
             if (timeUntilNextCalculation <= 0)
             {
@@ -77,36 +102,47 @@ namespace osu.Framework.Timing
                 if (framesSinceLastCalculation == 0)
                 {
                     FramesPerSecond = 0;
-                    Jitter = 0;
+                    jitter = 0;
+                    jitterDirty = false;
                 }
                 else
                 {
                     FramesPerSecond = (int)Math.Ceiling(framesSinceLastCalculation * 1000f / timeSinceLastCalculation);
 
-                    // simple stddev
-                    double sum = 0;
-                    double sumOfSquares = 0;
-
-                    foreach (double v in betweenFrameTimes)
+                    if (trackJitter)
                     {
-                        sum += v;
-                        sumOfSquares += v * v;
+                        jitter = computeJitter();
+                        jitterDirty = false;
                     }
-
-                    double avg = sum / betweenFrameTimes.Length;
-                    double variance = (sumOfSquares / betweenFrameTimes.Length) - (avg * avg);
-                    Jitter = Math.Sqrt(variance);
+                    else
+                        jitterDirty = true;
                 }
 
                 timeSinceLastCalculation = framesSinceLastCalculation = 0;
             }
 
             framesSinceLastCalculation++;
-            timeUntilNextCalculation -= ElapsedFrameTime;
-            timeSinceLastCalculation += ElapsedFrameTime;
+            timeUntilNextCalculation -= elapsed;
+            timeSinceLastCalculation += elapsed;
 
-            LastFrameTime = CurrentTime;
+            LastFrameTime = currentTime;
             CurrentTime = SourceTime;
+        }
+
+        private double computeJitter()
+        {
+            double sum = 0;
+            double sumOfSquares = 0;
+
+            foreach (double v in betweenFrameTimes)
+            {
+                sum += v;
+                sumOfSquares += v * v;
+            }
+
+            double avg = sum / betweenFrameTimes.Length;
+            double variance = Math.Max(0, (sumOfSquares / betweenFrameTimes.Length) - (avg * avg));
+            return Math.Sqrt(variance);
         }
 
         public override string ToString() => $@"{GetType().ReadableName()} ({Math.Truncate(CurrentTime)}ms, {FramesPerSecond} FPS)";

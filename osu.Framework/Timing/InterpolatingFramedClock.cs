@@ -71,7 +71,9 @@ namespace osu.Framework.Timing
 
         public double CurrentTime { get; private set; }
 
-        private readonly FramedClock realtimeClock = new FramedClock(new StopwatchClock(true));
+        private static readonly double tick_to_ms = 1000.0 / Stopwatch.Frequency;
+
+        private long lastRealtimeTimestamp = Stopwatch.GetTimestamp();
 
         private double currentTime;
 
@@ -101,12 +103,16 @@ namespace osu.Framework.Timing
         {
             double lastTime = currentTime;
 
-            realtimeClock.ProcessFrame();
+            long timestamp = Stopwatch.GetTimestamp();
+            double realtimeElapsed = (timestamp - lastRealtimeTimestamp) * tick_to_ms;
+            lastRealtimeTimestamp = timestamp;
+
             framedSourceClock.ProcessFrame();
 
             bool sourceIsRunning = framedSourceClock.IsRunning;
-
-            bool sourceHasElapsed = framedSourceClock.ElapsedFrameTime != 0;
+            double sourceTime = framedSourceClock.CurrentTime;
+            double sourceElapsed = framedSourceClock.ElapsedFrameTime;
+            bool sourceHasElapsed = sourceElapsed != 0;
 
             try
             {
@@ -117,35 +123,38 @@ namespace osu.Framework.Timing
                     if (sourceHasElapsed)
                     {
                         IsInterpolating = false;
-                        currentTime = framedSourceClock.CurrentTime;
+                        currentTime = sourceTime;
                     }
 
                     return;
                 }
 
+                double rate = framedSourceClock.Rate;
+
                 if (IsInterpolating)
                 {
                     // Apply time increase from interpolation.
-                    currentTime += realtimeClock.ElapsedFrameTime * Rate;
+                    currentTime += realtimeElapsed * rate;
 
                     // Then check the post-interpolated time.
                     // If we differ from the current time of the source, gradually approach the ground truth.
                     //
                     // The remaining error halves every half-life ms.
-                    currentTime = Interpolation.DampContinuously(currentTime, framedSourceClock.CurrentTime, DriftRecoveryHalfLife, realtimeClock.ElapsedFrameTime);
+                    if (currentTime != sourceTime && realtimeElapsed > 0)
+                        currentTime = Interpolation.DampContinuously(currentTime, sourceTime, DriftRecoveryHalfLife, realtimeElapsed);
 
-                    bool withinAllowableError = Math.Abs(framedSourceClock.CurrentTime - currentTime) <= AllowableErrorMilliseconds * Rate;
+                    bool withinAllowableError = Math.Abs(sourceTime - currentTime) <= AllowableErrorMilliseconds * rate;
 
                     if (!withinAllowableError)
                     {
                         // if we've exceeded the allowable error, we should use the source clock's time value.
                         IsInterpolating = false;
-                        currentTime = framedSourceClock.CurrentTime;
+                        currentTime = sourceTime;
                     }
                 }
                 else
                 {
-                    currentTime = framedSourceClock.CurrentTime;
+                    currentTime = sourceTime;
 
                     // Of importance, only start interpolating from the next frame.
                     // The first frame after a clock starts may give very incorrect results, ie. due to a seek in the frame before.
@@ -154,9 +163,9 @@ namespace osu.Framework.Timing
                 }
 
                 // seeking backwards should only be allowed if the source is explicitly doing that.
-                bool elapsedInOpposingDirection = framedSourceClock.ElapsedFrameTime != 0 && Math.Sign(framedSourceClock.ElapsedFrameTime) != Math.Sign(Rate);
+                bool elapsedInOpposingDirection = sourceHasElapsed && Math.Sign(sourceElapsed) != Math.Sign(rate);
                 if (!elapsedInOpposingDirection)
-                    currentTime = Rate >= 0 ? Math.Max(lastTime, currentTime) : Math.Min(lastTime, currentTime);
+                    currentTime = rate >= 0 ? Math.Max(lastTime, currentTime) : Math.Min(lastTime, currentTime);
             }
             finally
             {

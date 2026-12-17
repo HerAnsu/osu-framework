@@ -9,6 +9,8 @@ namespace osu.Framework.Timing
 {
     public class StopwatchClock : Stopwatch, IAdjustableClock
     {
+        private static readonly double tick_to_ms = 1000.0 / Frequency;
+
         private double seekOffset;
 
         /// <summary>
@@ -21,20 +23,30 @@ namespace osu.Framework.Timing
         /// </summary>
         private double rateChangeAccumulated;
 
+        /// <summary>
+        /// Precomputed constant offset component: seekOffset + rateChangeAccumulated - rateChangeUsed * rate.
+        /// </summary>
+        private double combinedOffset;
+
         public StopwatchClock(bool start = false)
         {
             if (start)
                 Start();
         }
 
-        public virtual double CurrentTime => stopwatchCurrentTime + seekOffset;
+        public virtual double CurrentTime
+        {
+            get
+            {
+                double elapsedMs = ElapsedTicks * tick_to_ms;
+                return (rate == 1 ? elapsedMs : elapsedMs * rate) + combinedOffset;
+            }
+        }
 
         /// <summary>
         /// The current time, represented solely by the accumulated <see cref="Stopwatch"/> time.
         /// </summary>
-        private double stopwatchCurrentTime => (stopwatchMilliseconds - rateChangeUsed) * rate + rateChangeAccumulated;
-
-        private double stopwatchMilliseconds => (double)ElapsedTicks / Frequency * 1000;
+        private double stopwatchCurrentTime => (ElapsedTicks * tick_to_ms - rateChangeUsed) * rate + rateChangeAccumulated;
 
         private double rate = 1;
 
@@ -45,10 +57,12 @@ namespace osu.Framework.Timing
             {
                 if (rate == value) return;
 
-                rateChangeAccumulated += (stopwatchMilliseconds - rateChangeUsed) * rate;
-                rateChangeUsed = stopwatchMilliseconds;
+                double elapsedMs = ElapsedTicks * tick_to_ms;
+                rateChangeAccumulated += (elapsedMs - rateChangeUsed) * rate;
+                rateChangeUsed = elapsedMs;
 
                 rate = value;
+                updateCachedTimeParameters();
             }
         }
 
@@ -70,6 +84,7 @@ namespace osu.Framework.Timing
         {
             // Determine the offset that when added to stopwatchCurrentTime; results in the requested time value
             seekOffset = position - stopwatchCurrentTime;
+            updateCachedTimeParameters();
             return true;
         }
 
@@ -79,6 +94,12 @@ namespace osu.Framework.Timing
         {
             rateChangeAccumulated = 0;
             rateChangeUsed = 0;
+            updateCachedTimeParameters();
+        }
+
+        private void updateCachedTimeParameters()
+        {
+            combinedOffset = seekOffset + rateChangeAccumulated - rateChangeUsed * rate;
         }
     }
 }

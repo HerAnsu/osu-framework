@@ -3,6 +3,7 @@
 
 using osu.Framework.Statistics;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Audio.Mixing;
 using osu.Framework.Extensions;
@@ -104,12 +105,20 @@ namespace osu.Framework.Audio.Track
 
         public abstract bool IsRunning { get; }
 
+        private double cachedRate = 1;
+
+        protected override void OnAdjustmentsInvalidated()
+        {
+            if (HasAdjustments)
+                Volatile.Write(ref cachedRate, AggregateFrequency.Value * AggregateTempo.Value);
+        }
+
         /// <summary>
         /// Overall playback rate (1 is 100%, -1 is reversed at 100%).
         /// </summary>
         public virtual double Rate
         {
-            get => AggregateFrequency.Value * AggregateTempo.Value;
+            get => Volatile.Read(ref cachedRate);
             set => throw new InvalidOperationException($"Setting {nameof(Rate)} directly on a {nameof(Track)} is not supported. Set {nameof(Tempo)} or {nameof(Frequency)} instead.");
         }
 

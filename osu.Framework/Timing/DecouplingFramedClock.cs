@@ -58,9 +58,11 @@ namespace osu.Framework.Timing
         private double currentTime;
 
         /// <summary>
-        /// Tracks the current time of <see cref="realtimeReferenceClock"/> one <see cref="ProcessFrame"/> ago.
+        /// Tracks the current time of the realtime reference clock one <see cref="ProcessFrame"/> ago.
         /// </summary>
-        private double? lastReferenceTime;
+        private double lastReferenceTime;
+
+        private bool hasLastReferenceTime;
 
         /// <summary>
         /// Whether the last <see cref="Seek"/> operation failed.
@@ -68,12 +70,15 @@ namespace osu.Framework.Timing
         /// </summary>
         private bool lastSeekFailed;
 
+        private static readonly double tick_to_ms = 1000.0 / Stopwatch.Frequency;
+
         /// <summary>
-        /// This clock is used when we are decoupling from the source.
+        /// This clock is used when we are decoupling from the source if provided by debug utilities.
         /// </summary>
-        private readonly IClock realtimeReferenceClock = DebugUtils.RealtimeClock ?? new StopwatchClock(true);
+        private readonly IClock? realtimeReferenceClock = DebugUtils.RealtimeClock;
 
         private IAdjustableClock adjustableSourceClock;
+        private IFrameBasedClock? framedSourceClock;
 
         /// <summary>
         /// Denotes a state where a negative seek stopped the source clock and entered decoupled mode, meaning that
@@ -92,9 +97,9 @@ namespace osu.Framework.Timing
         {
             double lastTime = CurrentTime;
 
-            (Source as IFrameBasedClock)?.ProcessFrame();
+            framedSourceClock?.ProcessFrame();
 
-            double referenceTime = realtimeReferenceClock.CurrentTime;
+            double referenceTime = realtimeReferenceClock?.CurrentTime ?? Stopwatch.GetTimestamp() * tick_to_ms;
 
             try
             {
@@ -119,10 +124,10 @@ namespace osu.Framework.Timing
                     return;
 
                 // We can only begin tracking time from the second frame, as we need an elapsed real time reference.
-                if (lastReferenceTime == null)
+                if (!hasLastReferenceTime)
                     return;
 
-                double elapsedReferenceTime = (referenceTime - lastReferenceTime.Value) * Rate;
+                double elapsedReferenceTime = (referenceTime - lastReferenceTime) * adjustableSourceClock.Rate;
 
                 currentTime += elapsedReferenceTime;
 
@@ -145,6 +150,7 @@ namespace osu.Framework.Timing
             {
                 IsRunning = shouldBeRunning;
                 lastReferenceTime = referenceTime;
+                hasLastReferenceTime = true;
                 CurrentTime = currentTime;
                 ElapsedFrameTime = CurrentTime - lastTime;
             }
@@ -162,6 +168,7 @@ namespace osu.Framework.Timing
                 throw new ArgumentException($"Clock must be of type {nameof(IAdjustableClock)}");
 
             adjustableSourceClock = adjustableSource;
+            framedSourceClock = Source as IFrameBasedClock;
             currentTime = adjustableSource.CurrentTime;
             shouldBeRunning = adjustableSource.IsRunning;
             lastSeekFailed = false;
