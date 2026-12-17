@@ -20,11 +20,13 @@ namespace osu.Framework.Graphics.Rendering
         public UniformBool IsMasking;
         public UniformFloat CornerRadius;
         public UniformFloat CornerExponent;
-        private readonly UniformPadding4 pad2;
+        public UniformFloat InvCornerExponent;
 
         public UniformVector4 MaskingRect;
         public UniformFloat BorderThickness;
-        private readonly UniformPadding12 pad3;
+        public UniformFloat InvMaskingBlendRange;
+        public UniformFloat InvAlphaExponent;
+        public UniformFloat FadeStart;
 
         public UniformMatrix4 BorderColour;
         public UniformFloat MaskingBlendRange;

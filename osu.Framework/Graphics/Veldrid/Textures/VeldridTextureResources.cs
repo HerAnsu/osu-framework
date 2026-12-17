@@ -11,6 +11,8 @@ namespace osu.Framework.Graphics.Veldrid.Textures
     /// </summary>
     internal class VeldridTextureResources : IDisposable
     {
+        internal static uint SamplerInvalidationGeneration;
+
         public readonly Texture Texture;
 
         private readonly IVeldridRenderer renderer;
@@ -32,7 +34,10 @@ namespace osu.Framework.Graphics.Veldrid.Textures
                 sampler = value;
 
                 if (Set != null)
+                {
                     renderer.ScheduleDisposal(static set => set.Dispose(), Set);
+                    System.Threading.Interlocked.Increment(ref SamplerInvalidationGeneration);
+                }
 
                 Set = null;
             }

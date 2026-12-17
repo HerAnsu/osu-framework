@@ -24,8 +24,12 @@ layout(std140, set = -1, binding = 0) uniform g_GlobalUniforms
     bool g_IsMasking;
     highp float g_CornerRadius;
     highp float g_CornerExponent;
+    highp float g_InvCornerExponent;
     highp vec4 g_MaskingRect;
     highp float g_BorderThickness;
+    highp float g_InvMaskingBlendRange;
+    lowp float g_InvAlphaExponent;
+    highp float g_FadeStart;
     lowp mat4 g_BorderColour;
     mediump float g_MaskingBlendRange;
     lowp float g_AlphaExponent;

@@ -283,6 +283,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             IDeferredUniformBuffer buffer = context.Dereference<IDeferredUniformBuffer>(e.Buffer);
 
             buffer.Activate(e.Range.Chunk, (uint)e.Range.OffsetInChunk);
+            graphics.MarkUniformsDirty();
         }
     }
 }

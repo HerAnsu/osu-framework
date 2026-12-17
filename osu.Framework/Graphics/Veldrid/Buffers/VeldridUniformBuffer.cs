@@ -58,6 +58,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 
                 data = value;
                 hasPendingData = true;
+                renderer.MarkUniformsDirty();
 
                 if (!registeredForReset)
                 {

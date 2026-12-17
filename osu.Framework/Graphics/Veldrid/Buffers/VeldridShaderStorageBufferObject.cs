@@ -71,6 +71,7 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
                 }
 
                 changeCount++;
+                renderer.MarkUniformsDirty();
             }
         }
 

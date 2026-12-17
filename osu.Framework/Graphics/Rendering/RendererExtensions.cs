@@ -165,8 +165,21 @@ namespace osu.Framework.Graphics.Rendering
         /// <param name="textureCoords">The texture coordinates of the quad's vertices.</param>
         public static void DrawQuad(this IRenderer renderer, Texture texture, Quad vertexQuad, ColourInfo drawColour, RectangleF? textureRect = null, Action<TexturedVertex2D>? vertexAction = null,
                                     Vector2? inflationPercentage = null, Vector2? blendRangeOverride = null, RectangleF? textureCoords = null)
+            => drawQuad(renderer, texture, in vertexQuad, in drawColour, textureRect, null, vertexAction, inflationPercentage, blendRangeOverride, textureCoords, true);
+
+        /// <summary>
+        /// Draws a textured quad directly into an explicit <see cref="IVertexBatch{T}"/>.
+        /// </summary>
+        public static void DrawQuadBatched(this IRenderer renderer, Texture texture, Quad vertexQuad, ColourInfo drawColour, IVertexBatch<TexturedVertex2D> vertexBatch,
+                                           RectangleF? textureRect = null, Vector2? inflationPercentage = null, Vector2? blendRangeOverride = null,
+                                           RectangleF? textureCoords = null, bool bindTexture = true)
+            => drawQuad(renderer, texture, in vertexQuad, in drawColour, textureRect, vertexBatch, null, inflationPercentage, blendRangeOverride, textureCoords, bindTexture);
+
+        private static void drawQuad(IRenderer renderer, Texture texture, in Quad vertexQuad, in ColourInfo drawColour, RectangleF? textureRect,
+                                     IVertexBatch<TexturedVertex2D>? vertexBatch, Action<TexturedVertex2D>? vertexAction,
+                                     Vector2? inflationPercentage, Vector2? blendRangeOverride, RectangleF? textureCoords, bool bindTexture)
         {
-            if (!renderer.BindTexture(texture))
+            if (bindTexture && !renderer.BindTexture(texture))
                 return;
 
             prepareTextureRects(renderer, texture, textureRect, inflationPercentage, textureCoords, out RectangleF texRect, out RectangleF inflatedCoordRect, out Vector2 inflationAmount);
@@ -177,11 +190,13 @@ namespace osu.Framework.Graphics.Rendering
                 new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
                 blendRange);
 
+            IVertexBatch<TexturedVertex2D>? targetBatch = vertexBatch ?? (vertexAction == null ? renderer.DefaultQuadBatch : null);
+
             if (drawColour.HasSingleColour)
             {
                 vertex.Colour = drawColour.TopLeft.SRGB;
 
-                if (vertexAction == null)
+                if (targetBatch != null)
                 {
                     var v0 = vertex;
                     v0.Position = vertexQuad.BottomLeft;
@@ -199,13 +214,13 @@ namespace osu.Framework.Graphics.Rendering
                     v3.Position = vertexQuad.TopLeft;
                     v3.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
 
-                    addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
+                    addQuadToBatch(targetBatch, in v0, in v1, in v2, in v3);
                 }
                 else
                 {
                     vertex.Position = vertexQuad.BottomLeft;
                     vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
-                    vertexAction(vertex);
+                    vertexAction!(vertex);
 
                     vertex.Position = vertexQuad.BottomRight;
                     vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);
@@ -220,7 +235,7 @@ namespace osu.Framework.Graphics.Rendering
                     vertexAction(vertex);
                 }
             }
-            else if (vertexAction == null)
+            else if (targetBatch != null)
             {
                 var v0 = vertex;
                 v0.Position = vertexQuad.BottomLeft;
@@ -242,14 +257,14 @@ namespace osu.Framework.Graphics.Rendering
                 v3.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Top);
                 v3.Colour = drawColour.TopLeft.SRGB;
 
-                addQuadToBatch(renderer.DefaultQuadBatch, in v0, in v1, in v2, in v3);
+                addQuadToBatch(targetBatch, in v0, in v1, in v2, in v3);
             }
             else
             {
                 vertex.Position = vertexQuad.BottomLeft;
                 vertex.TexturePosition = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
                 vertex.Colour = drawColour.BottomLeft.SRGB;
-                vertexAction(vertex);
+                vertexAction!(vertex);
 
                 vertex.Position = vertexQuad.BottomRight;
                 vertex.TexturePosition = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);

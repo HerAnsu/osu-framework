@@ -34,6 +34,9 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         private bool[] boundResourceHasOffsets = new bool[initial_resource_set_capacity];
 
         private uint attachedTextureMask;
+        private bool attachedTexturesDirty = true;
+        private uint lastSamplerInvalidationGeneration;
+        private bool attachedUniformsDirty = true;
 
         private BlendingParameters? lastBlendingParameters;
         private BlendingMask? lastBlendingMask;
@@ -91,6 +94,8 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             currentScissor = null;
             lastBoundPipeline = null;
             pipelineDescDirty = true;
+            attachedTexturesDirty = true;
+            attachedUniformsDirty = true;
         }
 
         /// <summary>
@@ -134,6 +139,8 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             pipelineDesc.ShaderSet.Shaders = shader.Shaders;
             pipelineDesc.ResourceLayouts = shader.ResourceLayouts;
             pipelineDescDirty = true;
+            attachedTexturesDirty = true;
+            attachedUniformsDirty = true;
         }
 
         /// <summary>
@@ -306,6 +313,8 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             currentScissor = null;
             lastBoundPipeline = null;
             Array.Clear(boundResourceSets);
+            attachedTexturesDirty = true;
+            attachedUniformsDirty = true;
 
             if (!pipelineDesc.Outputs.Equals(fb.OutputDescription))
             {
@@ -371,11 +380,19 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
                 int targetUnit = unit++;
                 if ((uint)targetUnit < max_texture_units)
                 {
-                    attachedTextures[targetUnit] = resources[i];
-                    attachedTextureMask |= 1u << targetUnit;
+                    var res = resources[i];
+
+                    if (attachedTextures[targetUnit] != res)
+                    {
+                        attachedTextures[targetUnit] = res;
+                        attachedTextureMask |= 1u << targetUnit;
+                        attachedTexturesDirty = true;
+                    }
                 }
             }
         }
+
+        internal void MarkUniformsDirty() => attachedUniformsDirty = true;
 
         /// <summary>
         /// Attaches a uniform buffer to the pipeline at the given uniform block.
@@ -389,10 +406,15 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             if ((uint)blockId >= (uint)attachedUniformBuffers.Length)
                 Array.Resize(ref attachedUniformBuffers, Math.Max(attachedUniformBuffers.Length * 2, blockId + 1));
 
-            if (attachedUniformBuffers[blockId] == null)
+            var existing = attachedUniformBuffers[blockId];
+            if (existing == buffer)
+                return;
+
+            if (existing == null)
                 attachedUniformBlockIds.Add(blockId);
 
             attachedUniformBuffers[blockId] = buffer;
+            attachedUniformsDirty = true;
         }
 
         /// <summary>
@@ -435,40 +457,55 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
                     Commands.SetPipeline(pipeline);
                     lastBoundPipeline = pipeline;
                     Array.Clear(boundResourceSets);
+                    attachedTexturesDirty = true;
+                    attachedUniformsDirty = true;
                 }
             }
 
+            uint samplerGen = System.Threading.Volatile.Read(ref VeldridTextureResources.SamplerInvalidationGeneration);
+
             // Bind only texture resource sets that changed since the previous draw call.
-            uint mask = attachedTextureMask;
-            while (mask != 0)
+            if (attachedTexturesDirty || samplerGen != lastSamplerInvalidationGeneration)
             {
-                int unit = BitOperations.TrailingZeroCount(mask);
-                mask &= mask - 1;
+                lastSamplerInvalidationGeneration = samplerGen;
+                attachedTexturesDirty = false;
 
-                VeldridTextureResources? texture = attachedTextures[unit];
-                if (texture == null)
-                    continue;
+                uint mask = attachedTextureMask;
+                while (mask != 0)
+                {
+                    int unit = BitOperations.TrailingZeroCount(mask);
+                    mask &= mask - 1;
 
-                var layout = currentShader.GetTextureLayout(unit);
-                if (layout == null)
-                    continue;
+                    VeldridTextureResources? texture = attachedTextures[unit];
+                    if (texture == null)
+                        continue;
 
-                bindResourceSet(layout.Set, texture.GetResourceSet(Factory, layout.Layout), 0, hasOffset: false);
+                    var layout = currentShader.GetTextureLayout(unit);
+                    if (layout == null)
+                        continue;
+
+                    bindResourceSet(layout.Set, texture.GetResourceSet(Factory, layout.Layout), 0, hasOffset: false);
+                }
             }
 
             // Bind only uniform buffer resource sets that changed since the previous draw call.
-            for (int i = 0; i < attachedUniformBlockIds.Count; i++)
+            if (attachedUniformsDirty)
             {
-                int blockId = attachedUniformBlockIds[i];
-                IVeldridUniformBuffer? buffer = attachedUniformBuffers[blockId];
-                if (buffer == null)
-                    continue;
+                attachedUniformsDirty = false;
 
-                var layout = currentShader.GetUniformBufferLayout(blockId);
-                if (layout == null)
-                    continue;
+                for (int i = 0; i < attachedUniformBlockIds.Count; i++)
+                {
+                    int blockId = attachedUniformBlockIds[i];
+                    IVeldridUniformBuffer? buffer = attachedUniformBuffers[blockId];
+                    if (buffer == null)
+                        continue;
 
-                bindResourceSet(layout.Set, buffer.GetResourceSet(layout.Layout), buffer.CurrentOffsetInBytes, hasOffset: true);
+                    var layout = currentShader.GetUniformBufferLayout(blockId);
+                    if (layout == null)
+                        continue;
+
+                    bindResourceSet(layout.Set, buffer.GetResourceSet(layout.Layout), buffer.CurrentOffsetInBytes, hasOffset: true);
+                }
             }
 
             int indexStart = currentIndexBuffer.TranslateToIndex(vertexStart);

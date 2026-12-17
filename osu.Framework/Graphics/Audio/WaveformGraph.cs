@@ -345,7 +345,6 @@ namespace osu.Framework.Graphics.Audio
                 var pointSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points);
                 var matrix = DrawInfo.Matrix;
                 var drawColour = DrawColourInfo.Colour;
-                var vertexAction = vertexBatch.AddAction;
                 float height = drawSize.Y * 0.5f;
 
                 for (int i = startIndex; i < endIndex; i++)
@@ -378,7 +377,7 @@ namespace osu.Framework.Graphics.Audio
 
                     Vector2 quadSize = quadToDraw.Size;
                     if (quadSize.X != 0 && quadSize.Y != 0)
-                        renderer.DrawQuad(texture, quadToDraw, finalColour, null, vertexAction, Vector2.Divide(localInflationAmount, quadSize));
+                        renderer.DrawQuadBatched(texture, quadToDraw, finalColour, vertexBatch, inflationPercentage: Vector2.Divide(localInflationAmount, quadSize), bindTexture: false);
                 }
 
                 shader.Unbind();

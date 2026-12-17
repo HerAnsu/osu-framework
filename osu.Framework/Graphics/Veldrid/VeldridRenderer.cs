@@ -281,6 +281,9 @@ namespace osu.Framework.Graphics.Veldrid
         public void RegisterUniformBufferForReset(IVeldridUniformBuffer buffer)
             => uniformBufferResetList.Add(buffer);
 
+        public void MarkUniformsDirty()
+            => graphicsPipeline.MarkUniformsDirty();
+
         public void GenerateMipmaps(VeldridTexture texture)
             => graphicsPipeline.GenerateMipmaps(texture);
 

@@ -33,7 +33,7 @@ highp float distanceFromRoundedRect(highp vec2 offset, highp float radius)
 		distanceFromShrunkRect = max(vec2(0.0), distanceFromShrunkRect);
 		if (g_CornerExponent == 2.0)
 			return length(distanceFromShrunkRect);
-		return pow(pow(distanceFromShrunkRect.x, g_CornerExponent) + pow(distanceFromShrunkRect.y, g_CornerExponent), 1.0 / g_CornerExponent);
+		return pow(pow(distanceFromShrunkRect.x, g_CornerExponent) + pow(distanceFromShrunkRect.y, g_CornerExponent), g_InvCornerExponent);
 	}
 }
 
@@ -89,15 +89,13 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 		}
 
 		// We exponentiate our factor to exactly counteract the later exponentiation by g_AlphaExponent for a smoother inner border.
-		alphaFactor = pow(min(1.0 - innerBlendFactor, 1.0), 1.0 / g_AlphaExponent);
+		alphaFactor = pow(min(1.0 - innerBlendFactor, 1.0), g_InvAlphaExponent);
 	}
 
-	highp float invBlendRange = 1.0 / g_MaskingBlendRange;
-	dist *= invBlendRange;
+	dist *= g_InvMaskingBlendRange;
 
 	// Avoid fading of the alpha value for radii below 1px: (r + max(0, b - r)) / b == max(r / b, 1).
-	highp float fadeStart = max(g_CornerRadius * invBlendRange, 1.0);
-	alphaFactor *= min(fadeStart - dist, 1.0);
+	alphaFactor *= min(g_FadeStart - dist, 1.0);
 
 	if (v_BlendRange.x > 0.0 || v_BlendRange.y > 0.0)
 	{
@@ -118,7 +116,7 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 	if (g_BorderThickness <= 0.0)
 		return vec4(contentColour.rgb, contentColour.a * alphaFactor);
 
-	highp float borderStart = 1.0 + fadeStart - g_BorderThickness;
+	highp float borderStart = 1.0 + g_FadeStart - g_BorderThickness;
 	lowp float colourWeight = min(borderStart - dist, 1.0);
 
 	if (colourWeight == 1.0)

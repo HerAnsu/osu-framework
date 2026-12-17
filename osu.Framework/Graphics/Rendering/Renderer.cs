@@ -115,7 +115,10 @@ namespace osu.Framework.Graphics.Rendering
 
         private const string global_uniforms_block_name = "g_GlobalUniforms";
 
-        private readonly Dictionary<string, IUniformBuffer> boundUniformBuffers = new Dictionary<string, IUniformBuffer>();
+        private static readonly ConcurrentDictionary<string, int> uniform_block_slots = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        private static int next_uniform_block_slot;
+
+        private IUniformBuffer?[] boundUniformBuffers = new IUniformBuffer?[16];
         private IUniformBuffer? boundGlobalUniformBuffer;
         private readonly Stack<IVertexBatch<TexturedVertex2D>> quadBatches = new Stack<IVertexBatch<TexturedVertex2D>>();
         private readonly List<IVertexBuffer> vertexBuffersInUse = new List<IVertexBuffer>();
@@ -251,7 +254,7 @@ namespace osu.Framework.Graphics.Rendering
             Shader?.Unbind();
             Shader = null;
 
-            boundUniformBuffers.Clear();
+            Array.Clear(boundUniformBuffers);
             boundGlobalUniformBuffer = null;
             viewportStack.Clear();
             projectionMatrixStack.Clear();
@@ -1062,6 +1065,7 @@ namespace osu.Framework.Graphics.Rendering
                         u.ToMaskingSpace = currentMaskingInfo.ToMaskingSpace;
                         u.CornerRadius = currentMaskingInfo.CornerRadius;
                         u.CornerExponent = currentMaskingInfo.CornerExponent;
+                        u.InvCornerExponent = 1f / currentMaskingInfo.CornerExponent;
                         u.MaskingRect = new Vector4(
                             currentMaskingInfo.MaskingRect.Left,
                             currentMaskingInfo.MaskingRect.Top,
@@ -1101,7 +1105,10 @@ namespace osu.Framework.Graphics.Rendering
                         }
 
                         u.MaskingBlendRange = currentMaskingInfo.BlendRange;
+                        u.InvMaskingBlendRange = 1f / currentMaskingInfo.BlendRange;
+                        u.FadeStart = MathF.Max(currentMaskingInfo.CornerRadius * u.InvMaskingBlendRange, 1f);
                         u.AlphaExponent = currentMaskingInfo.AlphaExponent;
+                        u.InvAlphaExponent = 1f / currentMaskingInfo.AlphaExponent;
                         u.EdgeOffset = currentMaskingInfo.EdgeOffset;
                         u.DiscardInner = currentMaskingInfo.Hollow;
 
@@ -1193,27 +1200,38 @@ namespace osu.Framework.Graphics.Rendering
         /// <param name="uniform">The uniform to update.</param>
         protected abstract void SetUniformImplementation<T>(IUniformWithValue<T> uniform) where T : unmanaged, IEquatable<T>;
 
+        private static int getUniformBlockSlot(string blockName)
+        {
+            if (uniform_block_slots.TryGetValue(blockName, out int slot))
+                return slot;
+
+            return uniform_block_slots.GetOrAdd(blockName, static _ => System.Threading.Interlocked.Increment(ref next_uniform_block_slot));
+        }
+
         public void BindUniformBuffer(string blockName, IUniformBuffer buffer)
         {
-            bool isGlobal = ReferenceEquals(blockName, global_uniforms_block_name) || blockName == global_uniforms_block_name;
-
-            if (isGlobal)
+            if (ReferenceEquals(blockName, global_uniforms_block_name) || blockName == global_uniforms_block_name)
             {
                 if (boundGlobalUniformBuffer == buffer)
                     return;
-            }
-            else if (boundUniformBuffers.TryGetValue(blockName, out IUniformBuffer? current) && current == buffer)
-            {
+
+                FlushCurrentBatch(FlushBatchSource.BindBuffer);
+                SetUniformBufferImplementation(blockName, buffer);
+                boundGlobalUniformBuffer = buffer;
                 return;
             }
+
+            int slot = getUniformBlockSlot(blockName);
+            if ((uint)slot < (uint)boundUniformBuffers.Length && boundUniformBuffers[slot] == buffer)
+                return;
 
             FlushCurrentBatch(FlushBatchSource.BindBuffer);
             SetUniformBufferImplementation(blockName, buffer);
 
-            if (isGlobal)
-                boundGlobalUniformBuffer = buffer;
-            else
-                boundUniformBuffers[blockName] = buffer;
+            if ((uint)slot >= (uint)boundUniformBuffers.Length)
+                Array.Resize(ref boundUniformBuffers, Math.Max(boundUniformBuffers.Length * 2, slot + 1));
+
+            boundUniformBuffers[slot] = buffer;
         }
 
         protected abstract void SetUniformBufferImplementation(string blockName, IUniformBuffer buffer);
