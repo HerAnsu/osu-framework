@@ -34,9 +34,29 @@ namespace osu.Framework.Localisation
 
         public string GetLocalised(LocalisationParameters parameters)
         {
-            string[] variants = getStringData(parameters).Split(Separator);
+            string raw = getStringData(parameters);
+            int sepIndex = raw.IndexOf(Separator);
+            if (sepIndex < 0)
+                return raw;
+
             int pluralIndex = getPluralIndex(parameters);
-            return variants[Math.Min(pluralIndex, variants.Length - 1)];
+            if (pluralIndex <= 0)
+                return sepIndex == 0 ? string.Empty : raw.Substring(0, sepIndex);
+
+            ReadOnlySpan<char> span = raw.AsSpan();
+            int start = sepIndex + 1;
+
+            for (int i = 1; i < pluralIndex; i++)
+            {
+                int nextRel = span.Slice(start).IndexOf(Separator);
+                if (nextRel < 0)
+                    return raw.Substring(start);
+
+                start += nextRel + 1;
+            }
+
+            int endRel = span.Slice(start).IndexOf(Separator);
+            return endRel < 0 ? raw.Substring(start) : raw.Substring(start, endRel);
         }
 
         private string getStringData(LocalisationParameters localisationParameters)

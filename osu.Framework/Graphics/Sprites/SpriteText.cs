@@ -72,9 +72,13 @@ namespace osu.Framework.Graphics.Sprites
             TextureShader = shaders.Load(VertexShaderDescriptor.TEXTURE_2, FragmentShaderDescriptor.TEXTURE);
 
             // Pre-cache the characters in the texture store
+            string fontName = font.FontName;
+
             foreach (char character in localisedText.Value)
             {
-                _ = store.Get(font.FontName, character) ?? store.Get(null, character);
+                var glyph = store.Get(fontName, character);
+                if (glyph == null && fontName.Length > 0)
+                    _ = store.Get(string.Empty, character);
             }
         }
 

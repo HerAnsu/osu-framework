@@ -51,51 +51,102 @@ namespace osu.Framework.Localisation
         /// <param name="interpolation">The interpolated string containing format and arguments.</param>
         public static LocalisableString Interpolate(FormattableString interpolation) => new LocalisableFormattableString(interpolation);
 
+        private static readonly string[] concat_formats =
+        {
+            string.Empty,
+            "{0}",
+            "{0}{1}",
+            "{0}{1}{2}",
+            "{0}{1}{2}{3}",
+            "{0}{1}{2}{3}{4}",
+            "{0}{1}{2}{3}{4}{5}",
+            "{0}{1}{2}{3}{4}{5}{6}",
+            "{0}{1}{2}{3}{4}{5}{6}{7}"
+        };
+
         /// <summary>
         /// Creates a <see cref="LocalisableString"/> instance constructed via stringifying and concatenating the supplied <paramref name="args"/>.
         /// </summary>
         public static LocalisableString Concat(params ReadOnlySpan<object?> args)
-        {
-            var formatBuilder = new StringBuilder();
-
-            for (int i = 0; i < args.Length; ++i)
-            {
-                formatBuilder.Append('{');
-                formatBuilder.Append(i.ToString(CultureInfo.InvariantCulture));
-                formatBuilder.Append('}');
-            }
-
-            return new LocalisableFormattableString(formatBuilder.ToString(), args.ToArray());
-        }
+            => concatCore(null, args.Length == 0 ? Array.Empty<object?>() : args.ToArray());
 
         /// <inheritdoc cref="osu.Framework.Localisation.LocalisableString.Concat(System.ReadOnlySpan{System.Object})"/>
         public static LocalisableString Concat<T>(IEnumerable<T> args)
-            => Concat(args.Cast<object?>().ToArray());
+            => concatCore(null, toObjectArray(args));
 
         /// <summary>
         /// Creates a <see cref="LocalisableString"/> instance constructed via stringifying and concatenating the supplied <paramref name="args"/>,
         /// separated by the given <paramref name="separator"/>.
         /// </summary>
         public static LocalisableString Join(string separator, params ReadOnlySpan<object?> args)
-        {
-            var formatBuilder = new StringBuilder();
-
-            for (int i = 0; i < args.Length; ++i)
-            {
-                if (i > 0)
-                    formatBuilder.Append(separator);
-
-                formatBuilder.Append('{');
-                formatBuilder.Append(i.ToString(CultureInfo.InvariantCulture));
-                formatBuilder.Append('}');
-            }
-
-            return new LocalisableFormattableString(formatBuilder.ToString(), args.ToArray());
-        }
+            => concatCore(separator, args.Length == 0 ? Array.Empty<object?>() : args.ToArray());
 
         /// <inheritdoc cref="osu.Framework.Localisation.LocalisableString.Join(System.String, System.ReadOnlySpan{System.Object})"/>
         public static LocalisableString Join<T>(string separator, IEnumerable<T> args)
-            => Join(separator, args.Cast<object?>().ToArray());
+            => concatCore(separator, toObjectArray(args));
+
+        private static LocalisableString concatCore(string? separator, object?[] args)
+        {
+            int count = args.Length;
+
+            if (count == 0)
+                return new LocalisableFormattableString(string.Empty, args);
+
+            if (separator == null && count < concat_formats.Length)
+                return new LocalisableFormattableString(concat_formats[count], args);
+
+            var formatBuilder = new StringBuilder();
+
+            for (int i = 0; i < count; ++i)
+            {
+                if (i > 0 && separator != null)
+                    formatBuilder.Append(separator);
+
+                formatBuilder.Append('{');
+                formatBuilder.Append(i);
+                formatBuilder.Append('}');
+            }
+
+            return new LocalisableFormattableString(formatBuilder.ToString(), args);
+        }
+
+        private static object?[] toObjectArray<T>(IEnumerable<T> args)
+        {
+            switch (args)
+            {
+                case ICollection<T> collection:
+                {
+                    if (collection.Count == 0)
+                        return Array.Empty<object?>();
+
+                    var array = new object?[collection.Count];
+                    int i = 0;
+                    foreach (var item in collection)
+                        array[i++] = item;
+                    return array;
+                }
+
+                case IReadOnlyCollection<T> readOnlyCollection:
+                {
+                    if (readOnlyCollection.Count == 0)
+                        return Array.Empty<object?>();
+
+                    var array = new object?[readOnlyCollection.Count];
+                    int i = 0;
+                    foreach (var item in readOnlyCollection)
+                        array[i++] = item;
+                    return array;
+                }
+
+                default:
+                {
+                    var list = new List<object?>();
+                    foreach (var item in args)
+                        list.Add(item);
+                    return list.Count == 0 ? Array.Empty<object?>() : list.ToArray();
+                }
+            }
+        }
 
         /// <summary>
         /// Indicates whether the specified <see cref="LocalisableString"/> is <see langword="null"/> or an empty <see langword="string"/>.

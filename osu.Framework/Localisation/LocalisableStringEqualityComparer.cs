@@ -18,10 +18,10 @@ namespace osu.Framework.Localisation
             object? xData = x.Data;
             object? yData = y.Data;
 
-            if (ReferenceEquals(null, xData))
-                return ReferenceEquals(null, yData);
+            if (ReferenceEquals(xData, yData))
+                return true;
 
-            if (ReferenceEquals(null, yData))
+            if (ReferenceEquals(null, xData) || ReferenceEquals(null, yData))
                 return false;
 
             if (xData.GetType() != yData.GetType())
@@ -39,6 +39,10 @@ namespace osu.Framework.Localisation
             return false;
         }
 
-        public int GetHashCode(LocalisableString obj) => HashCode.Combine(obj.Data?.GetType(), obj.Data);
+        public int GetHashCode(LocalisableString obj)
+        {
+            object? data = obj.Data;
+            return data == null ? 0 : HashCode.Combine(data.GetType(), data);
+        }
     }
 }

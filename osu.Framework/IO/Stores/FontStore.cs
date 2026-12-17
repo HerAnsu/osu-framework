@@ -143,12 +143,11 @@ namespace osu.Framework.IO.Stores
 
         public ITexturedCharacterGlyph Get(string fontName, char character)
         {
-            var key = (fontName, character);
+            string targetFontName = fontName ?? string.Empty;
+            var key = (targetFontName, character);
 
             if (namespacedGlyphCache.TryGetValue(key, out var existing))
                 return existing;
-
-            string targetFontName = fontName ?? string.Empty;
 
             for (int i = 0; i < glyphStores.Count; i++)
             {
@@ -162,7 +161,7 @@ namespace osu.Framework.IO.Stores
 
             for (int i = 0; i < nestedFontStores.Count; i++)
             {
-                var glyph = nestedFontStores[i].Get(fontName, character);
+                var glyph = nestedFontStores[i].Get(targetFontName, character);
                 if (glyph != null)
                     return namespacedGlyphCache[key] = glyph;
             }

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Graphics.Sprites;
 using osuTK;
 
@@ -23,6 +24,7 @@ namespace osu.Framework.Text
         private readonly Vector2 spacing;
 
         private bool addingEllipsis; // Only used temporarily during the addition of the ellipsis.
+        private TextBuilder? ellipsisBuilder;
 
         /// <summary>
         /// Creates a new <see cref="TextBuilder"/>.
@@ -74,18 +76,13 @@ namespace osu.Framework.Text
                 if (string.IsNullOrEmpty(ellipsisString))
                     return;
 
-                // Characters is re-used to reduce allocations, but must be reset after use
-                int startIndex = Characters.Count;
+                // Reuse an isolated builder with its own tiny list to measure the ellipsis without allocating or mutating Characters
+                ellipsisBuilder ??= new TextBuilder(store, font, float.MaxValue, useFontSizeAsHeight, Vector2.Zero, spacing, new List<TextBuilderGlyph>(ellipsisString.Length), neverFixedWidthCharacters, fallbackCharacter);
+                ellipsisBuilder.Reset();
+                ellipsisBuilder.AddText(ellipsisString);
 
-                // Compute the ellipsis to find out the size required
-                var builder = new TextBuilder(store, font, float.MaxValue, useFontSizeAsHeight, Vector2.Zero, spacing, Characters, neverFixedWidthCharacters, fallbackCharacter);
-                builder.AddText(ellipsisString);
-
-                float ellipsisWidth = builder.Bounds.X;
-                TextBuilderGlyph firstEllipsisGlyph = builder.Characters[startIndex];
-
-                // Reset the characters list by removing all ellipsis characters
-                Characters.RemoveRange(startIndex, Characters.Count - startIndex);
+                float ellipsisWidth = ellipsisBuilder.Bounds.X;
+                TextBuilderGlyph firstEllipsisGlyph = ellipsisBuilder.Characters[0];
 
                 while (true)
                 {
@@ -94,10 +91,11 @@ namespace osu.Framework.Text
                     if (Characters.Count == 0)
                         break;
 
-                    if (Characters[^1].IsWhiteSpace())
+                    ref readonly var lastChar = ref CollectionsMarshal.AsSpan(Characters)[^1];
+                    if (lastChar.IsWhiteSpace())
                         continue;
 
-                    if (base.HasAvailableSpace(firstEllipsisGlyph.GetKerning(Characters[^1]) + spacing.X + ellipsisWidth))
+                    if (base.HasAvailableSpace(firstEllipsisGlyph.GetKerning(lastChar) + spacing.X + ellipsisWidth))
                         break;
                 }
 

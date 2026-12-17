@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using osu.Framework.Logging;
@@ -47,27 +48,61 @@ namespace osu.Framework.Localisation
             if (parameters.Store == null)
                 return ToString();
 
+            var culture = parameters.Store.EffectiveCulture;
+
             try
             {
-                return string.Format(parameters.Store.EffectiveCulture, format, args.Select(argument =>
+                if (!hasLocalisableArgs(args))
+                    return string.Format(culture, format, args);
+
+                switch (args.Length)
                 {
-                    if (argument is LocalisableString localisableString)
-                        argument = localisableString.Data;
+                    case 1:
+                        return string.Format(culture, format, resolveArg(args[0], parameters));
 
-                    if (argument is ILocalisableStringData localisableData)
-                        return localisableData.GetLocalised(parameters);
+                    case 2:
+                        return string.Format(culture, format, resolveArg(args[0], parameters), resolveArg(args[1], parameters));
 
-                    return argument;
-                }).ToArray());
+                    case 3:
+                        return string.Format(culture, format, resolveArg(args[0], parameters), resolveArg(args[1], parameters), resolveArg(args[2], parameters));
+
+                    default:
+                        var resolved = new object?[args.Length];
+                        for (int i = 0; i < args.Length; i++)
+                            resolved[i] = resolveArg(args[i], parameters);
+                        return string.Format(culture, format, resolved);
+                }
             }
             catch (FormatException e)
             {
                 // The formatting has failed
-                Logger.Log($"Localised format failed. Culture: {parameters.Store.EffectiveCulture}, format string: \"{format}\", base format string: \"{Format}\". Exception: {e}",
+                Logger.Log($"Localised format failed. Culture: {culture}, format string: \"{format}\", base format string: \"{Format}\". Exception: {e}",
                     LoggingTarget.Runtime, LogLevel.Verbose);
             }
 
             return ToString();
+        }
+
+        private static bool hasLocalisableArgs(object?[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] is LocalisableString or ILocalisableStringData)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static object? resolveArg(object? argument, LocalisationParameters parameters)
+        {
+            if (argument is LocalisableString localisableString)
+                argument = localisableString.Data;
+
+            if (argument is ILocalisableStringData localisableData)
+                return localisableData.GetLocalised(parameters);
+
+            return argument;
         }
 
         public override string ToString() => string.Format(CultureInfo.InvariantCulture, Format, Args);
@@ -77,8 +112,16 @@ namespace osu.Framework.Localisation
             if (ReferenceEquals(null, other)) return false;
             if (ReferenceEquals(this, other)) return true;
 
-            return Format == other.Format
-                   && Args.SequenceEqual(other.Args);
+            if (Format != other.Format || Args.Length != other.Args.Length)
+                return false;
+
+            for (int i = 0; i < Args.Length; i++)
+            {
+                if (!EqualityComparer<object?>.Default.Equals(Args[i], other.Args[i]))
+                    return false;
+            }
+
+            return true;
         }
 
         public virtual bool Equals(ILocalisableStringData? other) => other is LocalisableFormattableString formattable && Equals(formattable);

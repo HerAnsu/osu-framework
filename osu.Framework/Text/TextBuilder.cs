@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Caching;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Sprites;
@@ -135,7 +136,7 @@ namespace osu.Framework.Text
             if (!CanAddCharacters)
                 return false;
 
-            if (!tryCreateGlyph(character, out var glyph))
+            if (!tryCreateGlyph(character, out var fontStoreGlyph, out float? fixedWidth))
                 return true;
 
             // For each character that is added:
@@ -145,18 +146,31 @@ namespace osu.Framework.Text
             // 3. If this character has a different baseline from the previous, adjust either the previous characters or this character's to align on one baseline.
             // 4. Advance the current position by glyph's XAdvance.
 
+            float textSize = font.Size;
+            float rawWidth = fontStoreGlyph.Width;
+            float xOffset = ((fixedWidth - rawWidth) / 2 ?? fontStoreGlyph.XOffset) * textSize;
+            float width = rawWidth * textSize;
+            float rawYOffset = fontStoreGlyph.YOffset;
+            float yOffset = useFontSizeAsHeight ? rawYOffset * textSize : 0;
+            bool isWhiteSpace = char.IsWhiteSpace(fontStoreGlyph.Character);
+            float height = isWhiteSpace ? 0 : fontStoreGlyph.Height * textSize;
+            float rawBaseline = fontStoreGlyph.Baseline;
+            float baseline = (useFontSizeAsHeight ? rawBaseline : rawBaseline - rawYOffset) * textSize;
+            float xAdvance = (fixedWidth ?? fontStoreGlyph.XAdvance) * textSize;
+
             float kerning = 0;
 
             // Spacing + kerning are only applied if the current line is not empty
             if (!currentNewLine)
             {
-                if (Characters.Count > 0)
-                    kerning = glyph.GetKerning(Characters[^1].Glyph);
+                var span = CollectionsMarshal.AsSpan(Characters);
+                if (span.Length > 0 && fixedWidth == null)
+                    kerning = fontStoreGlyph.GetKerning(span[^1].Glyph);
                 kerning += spacing.X;
             }
 
             // Check if there is enough space for the character and let subclasses decide whether to continue adding the character if not
-            if (!HasAvailableSpace(kerning + glyph.XAdvance))
+            if (!HasAvailableSpace(kerning + xAdvance))
             {
                 OnWidthExceeded();
 
@@ -167,42 +181,49 @@ namespace osu.Framework.Text
             // The kerning is only added after it is guaranteed that the character will be added, to not leave the current position in a bad state
             currentPos.X += kerning;
 
-            glyph.DrawRectangle = new RectangleF(new Vector2(currentPos.X + glyph.XOffset, currentPos.Y + glyph.YOffset), new Vector2(glyph.Width, glyph.Height));
-            glyph.LinePosition = currentPos.Y;
-            glyph.OnNewLine = currentNewLine;
-
-            if (!glyph.IsWhiteSpace())
+            var glyph = new TextBuilderGlyph(fontStoreGlyph, textSize, fixedWidth, useFontSizeAsHeight)
             {
-                if (glyph.Baseline > currentLineBase)
-                {
-                    for (int i = Characters.Count - 1; i >= 0; --i)
-                    {
-                        var previous = Characters[i];
-                        previous.DrawRectangle = previous.DrawRectangle.Offset(0, glyph.Baseline - currentLineBase.Value);
-                        Characters[i] = previous;
+                DrawRectangle = new RectangleF(currentPos.X + xOffset, currentPos.Y + yOffset, width, height),
+                LinePosition = currentPos.Y,
+                OnNewLine = currentNewLine
+            };
 
-                        currentLineHeight = Math.Max(currentLineHeight, previous.DrawRectangle.Bottom - previous.LinePosition);
+            if (!isWhiteSpace)
+            {
+                if (baseline > currentLineBase)
+                {
+                    float baseDiff = baseline - currentLineBase.Value;
+                    var span = CollectionsMarshal.AsSpan(Characters);
+
+                    for (int i = span.Length - 1; i >= 0; --i)
+                    {
+                        ref var previous = ref span[i];
+                        var rect = previous.DrawRectangle.Offset(0, baseDiff);
+                        previous.DrawRectangle = rect;
+
+                        currentLineHeight = Math.Max(currentLineHeight, rect.Bottom - previous.LinePosition);
 
                         if (previous.OnNewLine)
                             break;
                     }
                 }
-                else if (glyph.Baseline < currentLineBase)
+                else if (baseline < currentLineBase)
                 {
-                    glyph.DrawRectangle = glyph.DrawRectangle.Offset(0, currentLineBase.Value - glyph.Baseline);
-                    currentLineHeight = Math.Max(currentLineHeight, glyph.DrawRectangle.Bottom - glyph.LinePosition);
+                    var rect = glyph.DrawRectangle.Offset(0, currentLineBase.Value - baseline);
+                    glyph.DrawRectangle = rect;
+                    currentLineHeight = Math.Max(currentLineHeight, rect.Bottom - glyph.LinePosition);
                 }
 
-                currentLineHeight = Math.Max(currentLineHeight, useFontSizeAsHeight ? font.Size : glyph.Height);
-                currentLineBase = currentLineBase == null ? glyph.Baseline : Math.Max(currentLineBase.Value, glyph.Baseline);
+                currentLineHeight = Math.Max(currentLineHeight, useFontSizeAsHeight ? textSize : height);
+                currentLineBase = currentLineBase == null ? baseline : Math.Max(currentLineBase.Value, baseline);
             }
 
             Characters.Add(glyph);
 
-            currentPos.X += glyph.XAdvance;
+            currentPos.X += xAdvance;
             currentNewLine = false;
 
-            Bounds = Vector2.ComponentMax(Bounds, currentPos + new Vector2(0, currentLineHeight));
+            Bounds = new Vector2(Math.Max(Bounds.X, currentPos.X), Math.Max(Bounds.Y, currentPos.Y + currentLineHeight));
             return true;
         }
 
@@ -253,10 +274,12 @@ namespace osu.Framework.Text
             currentLineBase = null;
             currentLineHeight = useFontSizeAsHeight ? font.Size : 0;
 
+            var span = CollectionsMarshal.AsSpan(Characters);
+
             // This is O(n^2) for removing all characters within a line, but is generally not used in such a case
-            for (int i = Characters.Count - 1; i >= 0; i--)
+            for (int i = span.Length - 1; i >= 0; i--)
             {
-                var character = Characters[i];
+                ref readonly var character = ref span[i];
 
                 if (!character.IsWhiteSpace())
                 {
@@ -288,11 +311,12 @@ namespace osu.Framework.Text
                 // Adjust the alignment of the previous characters if the baseline position lowered after removing the character.
                 if (currentLineBase < lastLineBase)
                 {
-                    for (int i = Characters.Count - 1; i >= 0; i--)
+                    float baseDiff = currentLineBase.Value - lastLineBase.Value;
+
+                    for (int i = span.Length - 1; i >= 0; i--)
                     {
-                        var character = Characters[i];
-                        character.DrawRectangle = character.DrawRectangle.Offset(0, currentLineBase.Value - lastLineBase.Value);
-                        Characters[i] = character;
+                        ref var character = ref span[i];
+                        character.DrawRectangle = character.DrawRectangle.Offset(0, baseDiff);
 
                         if (character.OnNewLine)
                             break;
@@ -300,16 +324,22 @@ namespace osu.Framework.Text
                 }
             }
 
-            Bounds = Vector2.Zero;
+            float maxX = 0;
+            float maxY = 0;
+            float fontSize = font.Size;
 
-            foreach (var character in Characters)
+            for (int i = 0; i < span.Length; i++)
             {
-                float characterRightBound = character.DrawRectangle.Left - character.XOffset + character.XAdvance;
-                float characterBottomBound = useFontSizeAsHeight ? character.LinePosition + font.Size : character.DrawRectangle.Bottom;
+                ref readonly var character = ref span[i];
+                var rect = character.DrawRectangle;
+                float characterRightBound = rect.Left - character.XOffset + character.XAdvance;
+                float characterBottomBound = useFontSizeAsHeight ? character.LinePosition + fontSize : rect.Bottom;
 
-                // As above, the bounds are calculated through the character draw rectangles
-                Bounds = Vector2.ComponentMax(Bounds, new Vector2(characterRightBound, characterBottomBound));
+                if (characterRightBound > maxX) maxX = characterRightBound;
+                if (characterBottomBound > maxY) maxY = characterBottomBound;
             }
+
+            Bounds = new Vector2(maxX, maxY);
 
             // The new line is removed when the first character on the line is removed, thus the current position is never on a new line
             // after a character is removed except when there are no characters remaining in the builder
@@ -337,22 +367,20 @@ namespace osu.Framework.Text
 
         private float getConstantWidth() => constantWidthCache.IsValid ? constantWidthCache.Value : constantWidthCache.Value = getTexturedGlyph(fixedWidthReferenceCharacter)?.Width ?? 0;
 
-        private bool tryCreateGlyph(char character, out TextBuilderGlyph glyph)
+        private bool tryCreateGlyph(char character, out ITexturedCharacterGlyph glyph, out float? fixedWidth)
         {
             var fontStoreGlyph = getTexturedGlyph(character);
 
             if (fontStoreGlyph == null)
             {
-                glyph = default;
+                glyph = null!;
+                fixedWidth = null;
                 return false;
             }
 
             // Array.IndexOf is used to avoid LINQ
-            if (font.FixedWidth && Array.IndexOf(neverFixedWidthCharacters, character) == -1)
-                glyph = new TextBuilderGlyph(fontStoreGlyph, font.Size, getConstantWidth(), useFontSizeAsHeight);
-            else
-                glyph = new TextBuilderGlyph(fontStoreGlyph, font.Size, useFontSizeAsHeight: useFontSizeAsHeight);
-
+            fixedWidth = font.FixedWidth && Array.IndexOf(neverFixedWidthCharacters, character) == -1 ? getConstantWidth() : null;
+            glyph = fontStoreGlyph;
             return true;
         }
 
@@ -361,10 +389,26 @@ namespace osu.Framework.Text
             return tryGetGlyph(character, font, store) ??
                    tryGetGlyph(fallbackCharacter, font, store);
 
-            static ITexturedCharacterGlyph? tryGetGlyph(char character, FontUsage font, ITexturedGlyphLookupStore store) =>
-                store.Get(font.FontName, character)
-                ?? store.Get(font.FontNameNoFamily, character)
-                ?? store.Get(string.Empty, character);
+            static ITexturedCharacterGlyph? tryGetGlyph(char character, FontUsage font, ITexturedGlyphLookupStore store)
+            {
+                string fontName = font.FontName;
+                var glyph = store.Get(fontName, character);
+                if (glyph != null)
+                    return glyph;
+
+                string fontNameNoFamily = font.FontNameNoFamily;
+                if (fontNameNoFamily != fontName)
+                {
+                    glyph = store.Get(fontNameNoFamily, character);
+                    if (glyph != null)
+                        return glyph;
+                }
+
+                if (fontName.Length > 0 && fontNameNoFamily.Length > 0)
+                    return store.Get(string.Empty, character);
+
+                return null;
+            }
         }
     }
 }
