@@ -32,6 +32,7 @@ namespace osu.Framework.Graphics.Lines
             private IUniformBuffer<PathParameters>? parametersBuffer;
 
             private IVertexBatch<PathVertex>? quadBatch;
+            private IQuadVertexBatch<PathVertex>? quadVertexBatch;
 
             public PathDrawNode(Path source)
                 : base(source)
@@ -59,7 +60,11 @@ namespace osu.Framework.Graphics.Lines
                 // Size must be divisible by 4 such that the amount of vertices is a multiple of the amount of vertices
                 // per primitive (quads in this case). Otherwise overflowing the batch will result in wrong
                 // grouping of vertices into primitives.
-                quadBatch ??= renderer.CreateQuadBatch<PathVertex>(9000, 10);
+                if (quadBatch == null)
+                {
+                    quadBatch = renderer.CreateQuadBatch<PathVertex>(9000, 10);
+                    quadVertexBatch = quadBatch as IQuadVertexBatch<PathVertex>;
+                }
 
                 renderer.PushLocalMatrix(DrawInfo.Matrix);
 
@@ -143,10 +148,22 @@ namespace osu.Framework.Graphics.Lines
                 Vector2 startBase = segmentToDraw.StartPoint - startOffset;
                 Vector2 endBase = segmentToDraw.EndPoint + endOffset;
                 // Clockwise order: topLeft, topRight, bottomRight, bottomLeft.
-                quadBatch.Add(new PathVertex(startBase + thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
-                quadBatch.Add(new PathVertex(endBase + thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
-                quadBatch.Add(new PathVertex(endBase - thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
-                quadBatch.Add(new PathVertex(startBase - thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint));
+                var v0 = new PathVertex(startBase + thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint);
+                var v1 = new PathVertex(endBase + thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint);
+                var v2 = new PathVertex(endBase - thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint);
+                var v3 = new PathVertex(startBase - thicknessOffset, segmentToDraw.StartPoint, segmentToDraw.EndPoint);
+
+                if (quadVertexBatch != null)
+                {
+                    quadVertexBatch.AddQuad(in v0, in v1, in v2, in v3);
+                }
+                else
+                {
+                    quadBatch.Add(v0);
+                    quadBatch.Add(v1);
+                    quadBatch.Add(v2);
+                    quadBatch.Add(v3);
+                }
             }
 
             private void updateVertexBuffer()

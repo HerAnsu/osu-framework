@@ -1,12 +1,11 @@
 #ifndef PATH_PREPASS_FS
 #define PATH_PREPASS_FS
 
-#include "sh_CircularProgressUtils.h"
 #include "sh_Utils.h"
 
-layout(location = 0) in highp vec2 v_Position;
-layout(location = 1) in highp vec2 v_StartPos;
-layout(location = 2) in highp vec2 v_EndPos;
+layout(location = 0) in highp vec2 v_Offset;
+layout(location = 1) in highp vec2 v_Dir;
+layout(location = 2) in highp float v_InvLenSq;
 
 layout(std140, set = 0, binding = 0) uniform m_PathParameters
 {
@@ -17,13 +16,8 @@ layout(location = 0) out mediump float o_Colour;
 
 void main(void) 
 {
-    highp vec2 dir = v_EndPos - v_StartPos;
-    highp float lineLengthSquared = dot(dir, dir);
-    highp vec2 dir2 = v_Position - v_StartPos;
-
-    highp vec2 closestOffset = lineLengthSquared < 0.000001
-        ? dir2
-        : dir2 - dir * clamp(dot(dir2, dir) / lineLengthSquared, 0.0, 1.0);
+    highp float t = clamp(dot(v_Offset, v_Dir) * v_InvLenSq, 0.0, 1.0);
+    highp vec2 closestOffset = v_Offset - v_Dir * t;
 
     highp float distSq = dot(closestOffset, closestOffset);
     highp float radiusSq = radius * radius;

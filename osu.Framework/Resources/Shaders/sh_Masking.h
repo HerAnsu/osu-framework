@@ -40,6 +40,9 @@ highp float distanceFromRoundedRect(highp vec2 offset, highp float radius)
 highp float distanceFromDrawingRect(mediump vec2 texCoord)
 {
 	highp vec2 xyDistance = max(v_TexRect.xy - texCoord, texCoord - v_TexRect.zw);
+	if (xyDistance.x <= 0.0 && xyDistance.y <= 0.0)
+		return 0.0;
+
 	xyDistance = vec2(
 		v_BlendRange.x > 0.0 ? xyDistance.x / v_BlendRange.x : 0.0,
 		v_BlendRange.y > 0.0 ? xyDistance.y / v_BlendRange.y : 0.0);
@@ -89,7 +92,8 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 		}
 
 		// We exponentiate our factor to exactly counteract the later exponentiation by g_AlphaExponent for a smoother inner border.
-		alphaFactor = pow(min(1.0 - innerBlendFactor, 1.0), g_InvAlphaExponent);
+		lowp float innerT = min(1.0 - innerBlendFactor, 1.0);
+		alphaFactor = g_AlphaExponent == 2.0 ? sqrt(max(innerT, 0.0)) : pow(innerT, g_InvAlphaExponent);
 	}
 
 	dist *= g_InvMaskingBlendRange;
@@ -97,19 +101,22 @@ lowp vec4 getRoundedColor(lowp vec4 texel, mediump vec2 texCoord)
 	// Avoid fading of the alpha value for radii below 1px: (r + max(0, b - r)) / b == max(r / b, 1).
 	alphaFactor *= min(g_FadeStart - dist, 1.0);
 
-	if (v_BlendRange.x > 0.0 || v_BlendRange.y > 0.0)
-	{
-		alphaFactor *= clamp(1.0 - distanceFromDrawingRect(texCoord), 0.0, 1.0);
-	}
-
 	if (alphaFactor <= 0.0)
 	{
 		return vec4(0.0);
 	}
 
+	if (v_BlendRange.x > 0.0 || v_BlendRange.y > 0.0)
+	{
+		alphaFactor *= clamp(1.0 - distanceFromDrawingRect(texCoord), 0.0, 1.0);
+
+		if (alphaFactor <= 0.0)
+			return vec4(0.0);
+	}
+
 	// This ends up softening glow without negatively affecting edge smoothness much.
 	if (g_AlphaExponent != 1.0 && alphaFactor < 1.0)
-		alphaFactor = pow(alphaFactor, g_AlphaExponent);
+		alphaFactor = g_AlphaExponent == 2.0 ? alphaFactor * alphaFactor : pow(alphaFactor, g_AlphaExponent);
 
 	lowp vec4 contentColour = v_Colour * texel;
 

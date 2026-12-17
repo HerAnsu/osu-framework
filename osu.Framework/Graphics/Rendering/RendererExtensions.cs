@@ -293,7 +293,8 @@ namespace osu.Framework.Graphics.Rendering
         /// <summary>
         /// Draws a textured quad along with an offset shadow quad using a single texture bind and UV calculation.
         /// </summary>
-        internal static void DrawQuadWithShadow(this IRenderer renderer, Texture texture, Quad vertexQuad, Vector2 shadowOffset, ColourInfo shadowColour, ColourInfo drawColour, Vector2 inflationPercentage)
+        internal static void DrawQuadWithShadow(this IRenderer renderer, Texture texture, Quad vertexQuad, Vector2 shadowOffset, ColourInfo shadowColour, ColourInfo drawColour,
+                                                Vector2 inflationPercentage, IVertexBatch<TexturedVertex2D>? vertexBatch = null)
         {
             if (!renderer.BindTexture(texture))
                 return;
@@ -305,7 +306,7 @@ namespace osu.Framework.Graphics.Rendering
                 new Vector4(texRect.Left, texRect.Top, texRect.Right, texRect.Bottom),
                 inflationAmount);
 
-            var batch = renderer.DefaultQuadBatch;
+            var batch = vertexBatch ?? renderer.DefaultQuadBatch;
 
             Vector2 uvBL = new Vector2(inflatedCoordRect.Left, inflatedCoordRect.Bottom);
             Vector2 uvBR = new Vector2(inflatedCoordRect.Right, inflatedCoordRect.Bottom);

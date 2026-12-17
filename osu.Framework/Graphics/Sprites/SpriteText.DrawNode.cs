@@ -65,13 +65,14 @@ namespace osu.Framework.Graphics.Sprites
                 BindTextureShader(renderer);
 
                 ReadOnlySpan<ScreenSpaceCharacterPart> span = CollectionsMarshal.AsSpan(parts);
+                var quadBatch = renderer.DefaultQuadBatch;
 
                 if (shadow)
                 {
                     for (int i = 0; i < span.Length; i++)
                     {
                         ref readonly var part = ref span[i];
-                        renderer.DrawQuadWithShadow(part.Texture, part.DrawQuad, shadowOffset, finalShadowColour, DrawColourInfo.Colour, part.InflationPercentage);
+                        renderer.DrawQuadWithShadow(part.Texture, part.DrawQuad, shadowOffset, finalShadowColour, DrawColourInfo.Colour, part.InflationPercentage, quadBatch);
                     }
                 }
                 else
@@ -79,7 +80,7 @@ namespace osu.Framework.Graphics.Sprites
                     for (int i = 0; i < span.Length; i++)
                     {
                         ref readonly var part = ref span[i];
-                        renderer.DrawQuad(part.Texture, part.DrawQuad, DrawColourInfo.Colour, inflationPercentage: part.InflationPercentage);
+                        renderer.DrawQuadBatched(part.Texture, part.DrawQuad, DrawColourInfo.Colour, quadBatch, inflationPercentage: part.InflationPercentage);
                     }
                 }
 
