@@ -162,7 +162,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             stagedVertexCount = 0;
 
             if (completeVertices > 0)
-                renderer.Context.EnqueueEvent(AddPrimitiveToBatchEvent.Create(renderer, getBatchReference(), staged_vertices.AsSpan(0, completeVertices)));
+                renderer.Context.VertexManager.WriteDirect<TVertex>(staged_vertices.AsSpan(0, completeVertices), primitiveSize);
         }
 
         public void Dispose()

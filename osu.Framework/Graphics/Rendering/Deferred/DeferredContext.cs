@@ -116,14 +116,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             int index = RenderEvents.Count;
             RenderEvents.Add(renderEvent);
 
-            switch (renderEvent.Type)
-            {
-                case RenderEventType.AddPrimitiveToBatch:
-                case RenderEventType.SetUniformBufferData:
-                case RenderEventType.SetShaderStorageBufferObjectData:
-                    UploadEventIndices.Add(index);
-                    break;
-            }
+            if (renderEvent.Type == RenderEventType.SetShaderStorageBufferObjectData)
+                UploadEventIndices.Add(index);
         }
     }
 }

@@ -68,7 +68,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                     renderer.RegisterUniformBufferForReset(this);
                 }
 
-                renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, cachedBufferReference, in data));
+                UniformBufferReference range = renderer.Context.UniformBufferManager.WriteDirect(in data);
+                renderer.Context.EnqueueEvent(RenderEvent.Create(new SetUniformBufferDataRangeEvent(cachedBufferReference, range)));
 
                 FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
             }
@@ -83,7 +84,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             GetReference();
             renderer.RegisterUniformBufferForReset(this);
 
-            renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, cachedBufferReference, in data));
+            UniformBufferReference range = renderer.Context.UniformBufferManager.WriteDirect(in data);
+            renderer.Context.EnqueueEvent(RenderEvent.Create(new SetUniformBufferDataRangeEvent(cachedBufferReference, range)));
 
             FrameStatistics.Increment(StatisticsCounterType.UniformUpl);
         }

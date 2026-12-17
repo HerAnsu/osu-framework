@@ -87,38 +87,20 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         private void processUploads()
         {
-            Span<RenderEvent> events = CollectionsMarshal.AsSpan(context.RenderEvents);
-            ReadOnlySpan<int> uploadIndices = CollectionsMarshal.AsSpan(context.UploadEventIndices);
-
-            for (int i = 0; i < uploadIndices.Length; i++)
+            if (context.UploadEventIndices.Count > 0)
             {
-                ref RenderEvent renderEvent = ref events[uploadIndices[i]];
+                Span<RenderEvent> events = CollectionsMarshal.AsSpan(context.RenderEvents);
+                ReadOnlySpan<int> uploadIndices = CollectionsMarshal.AsSpan(context.UploadEventIndices);
 
-                switch (renderEvent.Type)
+                for (int i = 0; i < uploadIndices.Length; i++)
                 {
-                    case RenderEventType.AddPrimitiveToBatch:
-                    {
-                        AddPrimitiveToBatchEvent e = (AddPrimitiveToBatchEvent)renderEvent;
-                        IDeferredVertexBatch batch = context.Dereference<IDeferredVertexBatch>(e.VertexBatch);
-                        batch.Write(e.Memory);
-                        break;
-                    }
+                    ref RenderEvent renderEvent = ref events[uploadIndices[i]];
 
-                    case RenderEventType.SetUniformBufferData:
-                    {
-                        SetUniformBufferDataEvent e = (SetUniformBufferDataEvent)renderEvent;
-                        IDeferredUniformBuffer buffer = context.Dereference<IDeferredUniformBuffer>(e.Buffer);
-                        UniformBufferReference range = buffer.Write(e.Data);
-                        renderEvent = RenderEvent.Create(new SetUniformBufferDataRangeEvent(e.Buffer, range));
-                        break;
-                    }
-
-                    case RenderEventType.SetShaderStorageBufferObjectData:
+                    if (renderEvent.Type == RenderEventType.SetShaderStorageBufferObjectData)
                     {
                         SetShaderStorageBufferObjectDataEvent e = (SetShaderStorageBufferObjectDataEvent)renderEvent;
                         IDeferredShaderStorageBufferObject buffer = context.Dereference<IDeferredShaderStorageBufferObject>(e.Buffer);
                         buffer.Write(e.Index, e.Memory);
-                        break;
                     }
                 }
             }

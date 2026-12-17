@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using osu.Framework.Utils;
 using Veldrid;
 
@@ -65,10 +66,69 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         }
 
         /// <summary>
-        /// Writes data to the uniform buffer.
+        /// Writes data directly to the mapped uniform buffer.
         /// </summary>
-        /// <param name="memory">The data to write.</param>
+        /// <param name="data">The data to write.</param>
         /// <returns>A reference to the written data.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public unsafe UniformBufferReference WriteDirect<TData>(in TData data)
+            where TData : unmanaged
+        {
+            int dataSize = Unsafe.SizeOf<TData>();
+            int alignedLength = alignmentMask != 0
+                ? (dataSize + alignmentMask) & ~alignmentMask
+                : MathUtils.DivideRoundUp(dataSize, alignment) * alignment;
+
+            if (supportsRangeBinding)
+            {
+                int offsetInChunk = currentWriteIndex & (buffer_chunk_size - 1);
+                if (offsetInChunk + alignedLength > buffer_chunk_size)
+                    currentWriteIndex = (currentWriteIndex & ~(buffer_chunk_size - 1)) + buffer_chunk_size;
+            }
+
+            if (currentWriteIndex + alignedLength > bufferSize)
+            {
+                currentBuffer++;
+                currentWriteIndex = 0;
+            }
+
+            if (currentBuffer == inUseBuffers.Count)
+                mapNextWriteBuffer();
+
+            Unsafe.WriteUnaligned((byte*)mappedBuffers[currentBuffer].Data.ToPointer() + currentWriteIndex, data);
+
+            int writeIndex = currentWriteIndex;
+            currentWriteIndex += alignedLength;
+
+            if (supportsRangeBinding)
+            {
+                int chunkOffset = writeIndex & ~(buffer_chunk_size - 1);
+                return new UniformBufferReference(
+                    new UniformBufferChunk(
+                        inUseBufferReferences[currentBuffer],
+                        chunkOffset,
+                        Math.Min(buffer_chunk_size, bufferSize - chunkOffset)),
+                    writeIndex & (buffer_chunk_size - 1));
+            }
+
+            return new UniformBufferReference(
+                new UniformBufferChunk(
+                    inUseBufferReferences[currentBuffer],
+                    0,
+                    bufferSize),
+                writeIndex);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void mapNextWriteBuffer()
+        {
+            IPooledDeviceBuffer newBuffer = uniformBufferPool.Get();
+
+            inUseBuffers.Add(newBuffer);
+            inUseBufferReferences.Add(context.Reference(newBuffer.Buffer));
+            mappedBuffers.Add(context.Device.Map(newBuffer.Buffer, MapMode.Write));
+        }
+
         public UniformBufferReference Write(in MemoryReference memory)
         {
             int alignedLength = alignmentMask != 0
@@ -150,6 +210,9 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// </summary>
         public void NewFrame()
         {
+            if (mappedBuffers.Count > 0)
+                Commit();
+
             uint disposalCount = uniformBufferPool.DisposalCount;
 
             if (lastCleanupDisposalCount != disposalCount && resourceSetCache.Count > 0)

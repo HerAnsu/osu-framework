@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using osu.Framework.Graphics.Rendering.Vertices;
 using osu.Framework.Graphics.Veldrid;
 using osu.Framework.Graphics.Veldrid.Buffers;
@@ -42,11 +43,78 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         }
 
         /// <summary>
-        /// Writes one or more primitives to the vertex buffer.
+        /// Writes vertices directly into the mapped vertex buffer.
         /// </summary>
-        /// <param name="memory">The vertex memory to write. Length must be an exact multiple of <paramref name="primitiveSize"/> vertices.</param>
+        /// <param name="vertices">The vertices to write. Length must be an exact multiple of <paramref name="primitiveSize"/> vertices.</param>
         /// <param name="primitiveSize">The number of vertices per primitive.</param>
         /// <typeparam name="T">The type of primitive.</typeparam>
+        public unsafe void WriteDirect<T>(ReadOnlySpan<T> vertices, int primitiveSize)
+            where T : unmanaged, IEquatable<T>, IVertex
+        {
+            if (vertices.IsEmpty)
+                return;
+
+            int vertexStride = VeldridVertexUtils<T>.STRIDE;
+            int primitiveByteSize = primitiveSize * vertexStride;
+            int byteLength = vertices.Length * vertexStride;
+
+            if (lastWriteStride != vertexStride && currentWriteIndex != 0)
+                currentWriteIndex = MathUtils.DivideRoundUp(currentWriteIndex, vertexStride) * vertexStride;
+            lastWriteStride = vertexStride;
+
+            if (currentWriteIndex + byteLength < buffer_size)
+            {
+                ensureWriteBufferMapped();
+
+                ref byte src = ref Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(vertices));
+                Unsafe.CopyBlockUnaligned(ref *((byte*)mappedBuffers[^1].Data.ToPointer() + currentWriteIndex), ref src, (uint)byteLength);
+                currentWriteIndex += byteLength;
+
+                FrameStatistics.Add(StatisticsCounterType.VerticesUpl, vertices.Length / primitiveSize);
+                return;
+            }
+
+            writeDirectSplitAcrossBuffers(vertices, vertexStride, primitiveSize, primitiveByteSize);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private unsafe void writeDirectSplitAcrossBuffers<T>(ReadOnlySpan<T> vertices, int vertexStride, int primitiveSize, int primitiveByteSize)
+            where T : unmanaged, IEquatable<T>, IVertex
+        {
+            int srcByteOffset = 0;
+            int remainingBytes = vertices.Length * vertexStride;
+            int totalPrimitives = vertices.Length / primitiveSize;
+
+            ref byte baseSrc = ref Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(vertices));
+
+            while (remainingBytes > 0)
+            {
+                int availableBytes = buffer_size - 1 - currentWriteIndex;
+                int fittingBytes = availableBytes >= primitiveByteSize
+                    ? (availableBytes / primitiveByteSize) * primitiveByteSize
+                    : 0;
+
+                if (fittingBytes == 0)
+                {
+                    currentWriteBuffer++;
+                    currentWriteIndex = 0;
+                    continue;
+                }
+
+                int chunkBytes = Math.Min(remainingBytes, fittingBytes);
+                ensureWriteBufferMapped();
+
+                ref byte src = ref Unsafe.Add(ref baseSrc, srcByteOffset);
+                Unsafe.CopyBlockUnaligned(ref *((byte*)mappedBuffers[^1].Data.ToPointer() + currentWriteIndex), ref src, (uint)chunkBytes);
+
+                currentWriteIndex += chunkBytes;
+                srcByteOffset += chunkBytes;
+                remainingBytes -= chunkBytes;
+            }
+
+            FrameStatistics.Add(StatisticsCounterType.VerticesUpl, totalPrimitives);
+        }
+
         public void Write<T>(in MemoryReference memory, int primitiveSize)
             where T : unmanaged, IEquatable<T>, IVertex
         {
@@ -202,6 +270,9 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
 
         public void Reset()
         {
+            if (mappedBuffers.Count > 0)
+                Commit();
+
             inUseBuffers.Clear();
 
             currentWriteBuffer = 0;
