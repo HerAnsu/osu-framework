@@ -15,17 +15,34 @@ namespace osu.Framework.Graphics.Veldrid
 
         public Texture Get(int width, int height, PixelFormat format)
         {
-            if (TryGet(match, new TextureLookup(width, height, format), out var texture))
-                return texture;
+            int bestIndex = -1;
+            long bestArea = long.MaxValue;
 
-            texture = Pipeline.Factory.CreateTexture(TextureDescription.Texture2D((uint)width, (uint)height, 1, 1, format, TextureUsage.Staging));
+            for (int i = AvailableCount - 1; i >= 0; i--)
+            {
+                Texture candidate = GetAvailableResource(i);
+
+                if (candidate.Format != format || candidate.Width < width || candidate.Height < height)
+                    continue;
+
+                if (candidate.Width == width && candidate.Height == height)
+                    return TakeAvailable(i);
+
+                long area = (long)candidate.Width * candidate.Height;
+
+                if (area < bestArea)
+                {
+                    bestArea = area;
+                    bestIndex = i;
+                }
+            }
+
+            if (bestIndex >= 0)
+                return TakeAvailable(bestIndex);
+
+            var texture = Pipeline.Factory.CreateTexture(TextureDescription.Texture2D((uint)width, (uint)height, 1, 1, format, TextureUsage.Staging));
             AddNewResource(texture);
             return texture;
         }
-
-        private static bool match(Texture texture, TextureLookup lookup)
-            => texture.Width >= lookup.Width && texture.Height >= lookup.Height && texture.Format == lookup.Format;
-
-        private readonly record struct TextureLookup(int Width, int Height, PixelFormat Format);
     }
 }

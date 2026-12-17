@@ -62,6 +62,22 @@ namespace osu.Framework.Graphics.Veldrid
             return false;
         }
 
+        protected int AvailableCount => available.Count;
+
+        protected T GetAvailableResource(int index) => available[index].Resource;
+
+        protected T TakeAvailable(int index)
+        {
+            PooledUsage existing = available[index];
+            existing.FrameUsageIndex = currentExecutionIndex;
+
+            available.RemoveAt(index);
+            used.Add(existing);
+
+            updateStats();
+            return existing.Resource;
+        }
+
         protected void AddNewResource(T resource)
         {
             used.Add(new PooledUsage(resource, currentExecutionIndex));
@@ -81,14 +97,24 @@ namespace osu.Framework.Graphics.Veldrid
 
             if (available.Count > 0)
             {
-                PooledUsage item = available[0];
-                ulong framesSinceUsage = executionIndex - item.FrameUsageIndex;
+                int expiredCount = 0;
 
-                if (framesSinceUsage >= Rendering.Renderer.RESOURCE_FREE_NO_USAGE_LENGTH)
+                while (expiredCount < available.Count)
                 {
+                    PooledUsage item = available[expiredCount];
+                    ulong framesSinceUsage = executionIndex - item.FrameUsageIndex;
+
+                    if (framesSinceUsage < Rendering.Renderer.RESOURCE_FREE_NO_USAGE_LENGTH)
+                        break;
+
                     item.Resource.Dispose();
-                    available.RemoveAt(0);
-                    DisposalCount++;
+                    expiredCount++;
+                }
+
+                if (expiredCount > 0)
+                {
+                    available.RemoveRange(0, expiredCount);
+                    DisposalCount += (uint)expiredCount;
                 }
             }
 

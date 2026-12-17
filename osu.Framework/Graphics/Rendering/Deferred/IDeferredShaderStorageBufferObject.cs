@@ -13,5 +13,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// <param name="index">The element index in the buffer at which to begin writing.</param>
         /// <param name="memory">The data to write.</param>
         void Write(int index, MemoryReference memory);
+
+        /// <summary>
+        /// Gets a frame-cached <see cref="ResourceReference"/> for this storage buffer.
+        /// </summary>
+        ResourceReference GetReference();
     }
 }

@@ -93,12 +93,19 @@ namespace osu.Framework.Graphics.Containers
 
                         if (downsampleScale > 1)
                         {
-                            Vector2 stepSize = fbSize;
+                            Vector2 stepSize = new Vector2(Math.Max(1, MathF.Ceiling(fbSize.X * 0.5f)), Math.Max(1, MathF.Ceiling(fbSize.Y * 0.5f)));
 
-                            for (int s = 2; s <= downsampleScale; s *= 2)
+                            if (downsampleScale == 4)
                             {
+                                IFrameBuffer halfTarget = ((BufferedContainerDrawNodeSharedData)SharedData).GetDownsampleHalfBuffer(renderer);
+                                downsampleFrameBuffer(renderer, SharedData.MainBuffer, halfTarget, stepSize);
+
                                 stepSize = new Vector2(Math.Max(1, MathF.Ceiling(stepSize.X * 0.5f)), Math.Max(1, MathF.Ceiling(stepSize.Y * 0.5f)));
-                                downsampleFrameBuffer(renderer, stepSize);
+                                downsampleFrameBuffer(renderer, halfTarget, SharedData.GetNextEffectBuffer(), stepSize);
+                            }
+                            else
+                            {
+                                downsampleFrameBuffer(renderer, SharedData.MainBuffer, SharedData.GetNextEffectBuffer(), stepSize);
                             }
 
                             float scaledSigmaX = blurSigma.X / downsampleScale;
@@ -152,10 +159,8 @@ namespace osu.Framework.Graphics.Containers
             private IUniformBuffer<BlurParameters> blurParametersBuffer;
             private IUniformBuffer<GrayscaleParameters> grayscaleParametersBuffer;
 
-            private void downsampleFrameBuffer(IRenderer renderer, Vector2 targetSize)
+            private void downsampleFrameBuffer(IRenderer renderer, IFrameBuffer current, IFrameBuffer target, Vector2 targetSize)
             {
-                IFrameBuffer current = SharedData.CurrentEffectBuffer;
-                IFrameBuffer target = SharedData.GetNextEffectBuffer();
 
                 int width = (int)targetSize.X;
                 int height = (int)targetSize.Y;
@@ -307,9 +312,21 @@ namespace osu.Framework.Graphics.Containers
 
         private class BufferedContainerDrawNodeSharedData : BufferedDrawNodeSharedData
         {
+            private IFrameBuffer downsampleHalfBuffer;
+
             public BufferedContainerDrawNodeSharedData(TexturePixelFormat mainBufferTextureFormat, RenderBufferFormat[] mainBufferFormats, bool pixelSnapping, bool clipToRootNode)
                 : base(2, mainBufferTextureFormat, mainBufferFormats, pixelSnapping, clipToRootNode)
             {
+            }
+
+            public IFrameBuffer GetDownsampleHalfBuffer(IRenderer renderer)
+                => downsampleHalfBuffer ??= renderer.CreateFrameBuffer(filteringMode: osu.Framework.Graphics.Textures.TextureFilteringMode.Linear);
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+                downsampleHalfBuffer?.Dispose();
+                downsampleHalfBuffer = null;
             }
         }
     }

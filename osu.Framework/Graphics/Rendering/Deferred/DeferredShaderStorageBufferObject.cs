@@ -21,6 +21,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         private readonly DeviceBuffer buffer;
         private readonly DeferredRenderer renderer;
         private readonly int elementSize;
+        private ResourceReference cachedReference;
+        private ulong cachedReferenceFrame = ulong.MaxValue;
 
         public DeferredShaderStorageBufferObject(DeferredRenderer renderer, int ssboSize)
         {
@@ -34,6 +36,18 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             buffer = renderer.Factory.CreateBuffer(new BufferDescription((uint)(elementSize * Size), BufferUsage.StructuredBufferReadOnly | BufferUsage.Dynamic, (uint)elementSize, true));
 
             data = new TData[Size];
+        }
+
+        public ResourceReference GetReference()
+        {
+            ulong frameIndex = renderer.FrameIndex;
+            if (cachedReferenceFrame != frameIndex)
+            {
+                cachedReference = renderer.Context.Reference(this);
+                cachedReferenceFrame = frameIndex;
+            }
+
+            return cachedReference;
         }
 
         public TData this[int index]
