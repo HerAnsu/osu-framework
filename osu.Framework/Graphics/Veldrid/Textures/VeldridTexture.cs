@@ -512,22 +512,26 @@ namespace osu.Framework.Graphics.Veldrid.Textures
             }
         }
 
-        private unsafe void initialiseLevel(Texture texture, int level, int width, int height)
+        private void initialiseLevel(Texture texture, int level, int width, int height)
         {
             if (initialisationColour == null)
                 return;
 
             var rgbaColour = new Rgba32(new Vector4(initialisationColour.Value.R, initialisationColour.Value.G, initialisationColour.Value.B, initialisationColour.Value.A));
+            int pixelCount = width * height;
+            Rgba32[] pixels = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(pixelCount);
 
-            // it is faster to initialise without a background specification if transparent black is all that's required.
-            using var image = initialisationColour == null
-                ? new Image<Rgba32>(width, height)
-                : new Image<Rgba32>(width, height, rgbaColour);
-
-            using (var pixels = image.CreateReadOnlyPixelSpan())
+            try
             {
-                updateMemoryUsage(level, (long)width * height * sizeof(Rgba32));
-                Renderer.UpdateTexture(texture, 0, 0, width, height, level, pixels.Span);
+                Span<Rgba32> span = pixels.AsSpan(0, pixelCount);
+                span.Fill(rgbaColour);
+
+                updateMemoryUsage(level, (long)pixelCount * System.Runtime.InteropServices.Marshal.SizeOf<Rgba32>());
+                Renderer.UpdateTexture(texture, 0, 0, width, height, level, (ReadOnlySpan<Rgba32>)span);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<Rgba32>.Shared.Return(pixels);
             }
         }
 
