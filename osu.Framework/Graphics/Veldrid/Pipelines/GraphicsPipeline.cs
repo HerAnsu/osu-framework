@@ -400,9 +400,10 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="name">The uniform block name.</param>
         /// <param name="buffer">The uniform buffer.</param>
         public void AttachUniformBuffer(string name, IVeldridUniformBuffer buffer)
-        {
-            int blockId = VeldridShader.GetUniformBlockId(name);
+            => AttachUniformBuffer(VeldridShader.GetUniformBlockId(name), buffer);
 
+        public void AttachUniformBuffer(int blockId, IVeldridUniformBuffer buffer)
+        {
             if ((uint)blockId >= (uint)attachedUniformBuffers.Length)
                 Array.Resize(ref attachedUniformBuffers, Math.Max(attachedUniformBuffers.Length * 2, blockId + 1));
 

@@ -249,7 +249,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             => graphics.AttachTexture(e.Unit, context.Dereference<IVeldridTexture>(e.Texture));
 
         private void processEvent(in SetUniformBufferEvent e)
-            => graphics.AttachUniformBuffer(context.Dereference<string>(e.Name), context.Dereference<IVeldridUniformBuffer>(e.Buffer));
+            => graphics.AttachUniformBuffer(e.BlockId, context.Dereference<IVeldridUniformBuffer>(e.Buffer));
 
         private void processEvent(in ClearEvent e)
             => graphics.Clear(e.Info);

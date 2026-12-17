@@ -16,16 +16,14 @@ namespace osu.Framework.Graphics.Rendering.Deferred
     internal class DeferredUniformBuffer<TData> : IUniformBuffer<TData>, IDeferredUniformBuffer
         where TData : unmanaged, IEquatable<TData>
     {
-        private static readonly List<(ChunkReference, ResourceLayout)> dead_chunks = new List<(ChunkReference, ResourceLayout)>();
-
         private readonly DeferredRenderer renderer;
-        private readonly Dictionary<(ChunkReference, ResourceLayout), ResourceSet> bufferChunks = new Dictionary<(ChunkReference, ResourceLayout), ResourceSet>();
 
         private TData data;
         private ChunkReference currentChunk;
         private uint currentOffsetInBytes;
         private uint lastDisposalCount;
         private ResourceReference cachedBufferReference;
+        private ulong cachedBufferReferenceFrame = ulong.MaxValue;
         private bool hasUploadedThisFrame;
 
         private ChunkReference lastChunk;
@@ -41,6 +39,18 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             this.renderer = renderer;
         }
 
+        public ResourceReference GetReference()
+        {
+            ulong frameIndex = renderer.FrameIndex;
+            if (cachedBufferReferenceFrame != frameIndex)
+            {
+                cachedBufferReference = renderer.Context.Reference(this);
+                cachedBufferReferenceFrame = frameIndex;
+            }
+
+            return cachedBufferReference;
+        }
+
         TData IUniformBuffer<TData>.Data
         {
             get => data;
@@ -54,7 +64,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                 if (!hasUploadedThisFrame)
                 {
                     hasUploadedThisFrame = true;
-                    cachedBufferReference = renderer.Context.Reference(this);
+                    GetReference();
                     renderer.RegisterUniformBufferForReset(this);
                 }
 
@@ -70,7 +80,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
                 return;
 
             hasUploadedThisFrame = true;
-            cachedBufferReference = renderer.Context.Reference(this);
+            GetReference();
             renderer.RegisterUniformBufferForReset(this);
 
             renderer.Context.EnqueueEvent(SetUniformBufferDataEvent.Create(renderer, cachedBufferReference, in data));
@@ -89,63 +99,30 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         ResourceSet IVeldridUniformBuffer.GetResourceSet(ResourceLayout layout)
         {
-            if (lastResourceSet != null && ReferenceEquals(lastLayout, layout) && lastChunk.Equals(currentChunk))
-                return lastResourceSet;
+            var manager = renderer.Context.UniformBufferManager;
+            uint disposalCount = manager.BufferDisposalCount;
 
-            if (!bufferChunks.TryGetValue((currentChunk, layout), out ResourceSet? existing))
+            if (lastResourceSet != null
+                && lastDisposalCount == disposalCount
+                && ReferenceEquals(lastLayout, layout)
+                && lastChunk.Equals(currentChunk))
             {
-                existing = bufferChunks[(currentChunk, layout)] = renderer.Factory.CreateResourceSet(
-                    new ResourceSetDescription(
-                        layout,
-                        new DeviceBufferRange(
-                            currentChunk.Buffer,
-                            currentChunk.Offset,
-                            currentChunk.Size)));
+                return lastResourceSet;
             }
 
+            ResourceSet existing = manager.GetResourceSet(currentChunk.Buffer, currentChunk.Offset, currentChunk.Size, layout);
             lastChunk = currentChunk;
             lastLayout = layout;
             lastResourceSet = existing;
+            lastDisposalCount = disposalCount;
             return existing;
         }
 
         void IVeldridUniformBuffer.ResetCounters()
         {
-            uint disposalCount = renderer.Context.UniformBufferManager.BufferDisposalCount;
-
-            if (lastDisposalCount != disposalCount)
-            {
-                lastDisposalCount = disposalCount;
-
-                foreach (((ChunkReference chunk, ResourceLayout layout) key, ResourceSet set) in bufferChunks)
-                {
-                    if (key.chunk.Buffer.IsDisposed)
-                    {
-                        dead_chunks.Add(key);
-                        set.Dispose();
-                    }
-                }
-
-                if (dead_chunks.Count > 0)
-                {
-                    foreach (var key in dead_chunks)
-                        bufferChunks.Remove(key);
-
-                    dead_chunks.Clear();
-                    lastResourceSet = null;
-                    lastLayout = null;
-                    lastChunk = default;
-                }
-            }
-
             currentChunk = default;
             currentOffsetInBytes = 0;
             hasUploadedThisFrame = false;
-        }
-
-        ~DeferredUniformBuffer()
-        {
-            Dispose(false);
         }
 
         public void Dispose()
@@ -154,33 +131,24 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             GC.SuppressFinalize(this);
         }
 
-        private bool isDisposed;
-
         protected virtual void Dispose(bool disposing)
         {
-            if (isDisposed)
-                return;
-
-            isDisposed = true;
-
-            renderer.ScheduleDisposal(static b =>
-            {
-                foreach ((_, ResourceSet set) in b.bufferChunks)
-                    set.Dispose();
-            }, this);
+            lastResourceSet = null;
+            lastLayout = null;
+            lastChunk = default;
         }
 
         private readonly record struct ChunkReference
         {
             public readonly DeviceBuffer Buffer;
-            public readonly uint Size;
-            public readonly uint Offset;
+            public readonly int Size;
+            public readonly int Offset;
 
             public ChunkReference(DeferredRenderer renderer, UniformBufferChunk chunk)
             {
                 Buffer = renderer.Context.Dereference<DeviceBuffer>(chunk.Buffer);
-                Size = (uint)chunk.Size;
-                Offset = (uint)chunk.Offset;
+                Size = chunk.Size;
+                Offset = chunk.Offset;
             }
         }
     }

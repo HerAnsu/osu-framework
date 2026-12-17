@@ -10,6 +10,8 @@ using osu.Framework.Development;
 using osu.Framework.Extensions.ImageExtensions;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Rendering;
+using osu.Framework.Graphics.Rendering.Deferred;
+using osu.Framework.Graphics.Rendering.Deferred.Allocation;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.Logging;
 using osu.Framework.Platform;
@@ -172,6 +174,20 @@ namespace osu.Framework.Graphics.Veldrid.Textures
         #endregion
 
         private readonly VeldridTextureResources?[] resourcesArray = new VeldridTextureResources?[1];
+        private ResourceReference cachedReference;
+        private ulong cachedReferenceFrame = ulong.MaxValue;
+
+        public ResourceReference GetReference(DeferredContext context)
+        {
+            ulong frameIndex = context.Renderer.FrameIndex;
+            if (cachedReferenceFrame != frameIndex)
+            {
+                cachedReference = context.Reference(this);
+                cachedReferenceFrame = frameIndex;
+            }
+
+            return cachedReference;
+        }
 
         private VeldridTextureResources? resources
         {

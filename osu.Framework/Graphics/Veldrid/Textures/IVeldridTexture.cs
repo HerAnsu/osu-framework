@@ -3,11 +3,15 @@
 
 using System.Collections.Generic;
 using osu.Framework.Graphics.Rendering;
+using osu.Framework.Graphics.Rendering.Deferred;
+using osu.Framework.Graphics.Rendering.Deferred.Allocation;
 
 namespace osu.Framework.Graphics.Veldrid.Textures
 {
     internal interface IVeldridTexture : INativeTexture
     {
         IReadOnlyList<VeldridTextureResources> GetResourceList();
+
+        ResourceReference GetReference(DeferredContext context) => context.Reference(this);
     }
 }

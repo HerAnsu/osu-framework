@@ -26,5 +26,10 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// Ensures that the current data of this uniform buffer has been queued for upload in the current frame.
         /// </summary>
         void EnsureDataUploaded();
+
+        /// <summary>
+        /// Gets a frame-cached <see cref="ResourceReference"/> for this uniform buffer.
+        /// </summary>
+        ResourceReference GetReference();
     }
 }

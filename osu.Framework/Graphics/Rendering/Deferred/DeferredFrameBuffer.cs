@@ -28,6 +28,20 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         private readonly SamplerFilter nativeFilteringMode;
 
         private Vector2I size = Vector2I.One;
+        private Allocation.ResourceReference cachedReference;
+        private ulong cachedReferenceFrame = ulong.MaxValue;
+
+        public Allocation.ResourceReference GetReference()
+        {
+            ulong frameIndex = renderer.FrameIndex;
+            if (cachedReferenceFrame != frameIndex)
+            {
+                cachedReference = renderer.Context.Reference(this);
+                cachedReferenceFrame = frameIndex;
+            }
+
+            return cachedReference;
+        }
 
         public DeferredFrameBuffer(DeferredRenderer renderer, TexturePixelFormat textureFormat, PixelFormat[]? formats, TextureFilteringMode filteringMode)
         {
@@ -108,6 +122,20 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             private Framebuffer? framebuffer;
 
             private Vector2I resourceSize = Vector2I.One;
+            private Allocation.ResourceReference cachedReference;
+            private ulong cachedReferenceFrame = ulong.MaxValue;
+
+            public Allocation.ResourceReference GetReference(DeferredContext context)
+            {
+                ulong frameIndex = context.Renderer.FrameIndex;
+                if (cachedReferenceFrame != frameIndex)
+                {
+                    cachedReference = context.Reference(this);
+                    cachedReferenceFrame = frameIndex;
+                }
+
+                return cachedReference;
+            }
 
             public DeferredFrameBufferTexture(DeferredFrameBuffer deferredFrameBuffer)
             {

@@ -2,12 +2,15 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Graphics.Rendering.Deferred.Allocation;
+using osu.Framework.Graphics.Veldrid.Shaders;
 
 namespace osu.Framework.Graphics.Rendering.Deferred.Events
 {
-    internal readonly record struct SetUniformBufferEvent(ResourceReference Name, ResourceReference Buffer)
+    internal readonly record struct SetUniformBufferEvent(int BlockId, ResourceReference Buffer)
     {
         public static RenderEvent Create(DeferredRenderer renderer, string name, IUniformBuffer buffer)
-            => RenderEvent.Create(new SetUniformBufferEvent(renderer.Context.Reference(name), renderer.Context.Reference(buffer)));
+            => RenderEvent.Create(new SetUniformBufferEvent(
+                VeldridShader.GetUniformBlockId(name),
+                buffer is IDeferredUniformBuffer deferred ? deferred.GetReference() : renderer.Context.Reference(buffer)));
     }
 }

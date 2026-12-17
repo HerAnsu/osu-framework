@@ -36,6 +36,9 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         private readonly List<IPooledDeviceBuffer> inUseBuffers = new List<IPooledDeviceBuffer>();
         private readonly List<ResourceReference> inUseBufferReferences = new List<ResourceReference>();
         private readonly List<MappedResource> mappedBuffers = new List<MappedResource>();
+        private readonly Dictionary<(DeviceBuffer Buffer, int Offset, int Size, ResourceLayout Layout), ResourceSet> resourceSetCache = new Dictionary<(DeviceBuffer, int, int, ResourceLayout), ResourceSet>();
+        private readonly List<(DeviceBuffer, int, int, ResourceLayout)> deadResourceSets = new List<(DeviceBuffer, int, int, ResourceLayout)>();
+        private uint lastCleanupDisposalCount;
 
         /// <summary>
         /// The maximum size of a single buffer.
@@ -68,7 +71,18 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// <returns>A reference to the written data.</returns>
         public UniformBufferReference Write(in MemoryReference memory)
         {
-            if (currentWriteIndex + memory.Length > bufferSize)
+            int alignedLength = alignmentMask != 0
+                ? (memory.Length + alignmentMask) & ~alignmentMask
+                : MathUtils.DivideRoundUp(memory.Length, alignment) * alignment;
+
+            if (supportsRangeBinding)
+            {
+                int offsetInChunk = currentWriteIndex & (buffer_chunk_size - 1);
+                if (offsetInChunk + alignedLength > buffer_chunk_size)
+                    currentWriteIndex = (currentWriteIndex & ~(buffer_chunk_size - 1)) + buffer_chunk_size;
+            }
+
+            if (currentWriteIndex + alignedLength > bufferSize)
             {
                 currentBuffer++;
                 currentWriteIndex = 0;
@@ -85,20 +99,17 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
 
             memory.WriteTo(context, mappedBuffers[currentBuffer], currentWriteIndex);
 
-            int alignedLength = alignmentMask != 0
-                ? (memory.Length + alignmentMask) & ~alignmentMask
-                : MathUtils.DivideRoundUp(memory.Length, alignment) * alignment;
-
             int writeIndex = currentWriteIndex;
             currentWriteIndex += alignedLength;
 
             if (supportsRangeBinding)
             {
+                int chunkOffset = writeIndex & ~(buffer_chunk_size - 1);
                 return new UniformBufferReference(
                     new UniformBufferChunk(
                         inUseBufferReferences[currentBuffer],
-                        writeIndex & ~(buffer_chunk_size - 1),
-                        Math.Min(buffer_chunk_size, bufferSize - writeIndex)),
+                        chunkOffset,
+                        Math.Min(buffer_chunk_size, bufferSize - chunkOffset)),
                     writeIndex & (buffer_chunk_size - 1));
             }
 
@@ -108,6 +119,19 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
                     0,
                     bufferSize),
                 writeIndex);
+        }
+
+        public ResourceSet GetResourceSet(DeviceBuffer buffer, int offset, int size, ResourceLayout layout)
+        {
+            var key = (buffer, offset, size, layout);
+
+            if (!resourceSetCache.TryGetValue(key, out ResourceSet? set))
+            {
+                set = resourceSetCache[key] = context.Graphics.Factory.CreateResourceSet(
+                    new ResourceSetDescription(layout, new DeviceBufferRange(buffer, (uint)offset, (uint)size)));
+            }
+
+            return set;
         }
 
         /// <summary>
@@ -126,6 +150,30 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         /// </summary>
         public void NewFrame()
         {
+            uint disposalCount = uniformBufferPool.DisposalCount;
+
+            if (lastCleanupDisposalCount != disposalCount && resourceSetCache.Count > 0)
+            {
+                lastCleanupDisposalCount = disposalCount;
+
+                foreach ((var key, ResourceSet set) in resourceSetCache)
+                {
+                    if (key.Buffer.IsDisposed)
+                    {
+                        deadResourceSets.Add(key);
+                        set.Dispose();
+                    }
+                }
+
+                if (deadResourceSets.Count > 0)
+                {
+                    for (int i = 0; i < deadResourceSets.Count; i++)
+                        resourceSetCache.Remove(deadResourceSets[i]);
+
+                    deadResourceSets.Clear();
+                }
+            }
+
             inUseBuffers.Clear();
             inUseBufferReferences.Clear();
             currentBuffer = 0;

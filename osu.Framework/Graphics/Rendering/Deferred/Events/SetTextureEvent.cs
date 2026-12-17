@@ -2,12 +2,15 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Graphics.Rendering.Deferred.Allocation;
+using osu.Framework.Graphics.Veldrid.Textures;
 
 namespace osu.Framework.Graphics.Rendering.Deferred.Events
 {
     internal readonly record struct SetTextureEvent(ResourceReference Texture, int Unit)
     {
         public static RenderEvent Create(DeferredRenderer renderer, INativeTexture? texture, int unit)
-            => RenderEvent.Create(new SetTextureEvent(renderer.Context.Reference(texture), unit));
+            => RenderEvent.Create(new SetTextureEvent(
+                texture is IVeldridTexture veldridTexture ? veldridTexture.GetReference(renderer.Context) : renderer.Context.Reference(texture),
+                unit));
     }
 }
