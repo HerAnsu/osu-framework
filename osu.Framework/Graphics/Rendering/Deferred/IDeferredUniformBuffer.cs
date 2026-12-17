@@ -19,7 +19,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// Activates the given uniform buffer in the graphics pipeline.
         /// </summary>
         /// <param name="chunk">The uniform buffer, represented as a chunk of the full buffer.</param>
-        void Activate(UniformBufferChunk chunk);
+        /// <param name="offsetInBytes">The dynamic byte offset into <paramref name="chunk"/>.</param>
+        void Activate(UniformBufferChunk chunk, uint offsetInBytes);
 
         /// <summary>
         /// Ensures that the current data of this uniform buffer has been queued for upload in the current frame.

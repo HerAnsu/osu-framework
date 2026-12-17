@@ -77,23 +77,58 @@ namespace osu.Framework.Graphics.Containers
 
                     if (blurRadius.X > 0 || blurRadius.Y > 0)
                     {
-                        Vector2 dirX;
-                        Vector2 dirY;
+                        Vector2 fbSize = SharedData.MainBuffer.Size;
+                        int downsampleScale = 1;
 
-                        if (blurRotation == 0)
+                        if (blurRotation == 0
+                            && grayscaleStrength == 0
+                            && !SharedData.PixelSnapping
+                            && blurSigma.X >= 4f
+                            && blurSigma.Y >= 4f
+                            && fbSize.X >= 16
+                            && fbSize.Y >= 16)
                         {
-                            dirX = Vector2.UnitX;
-                            dirY = Vector2.UnitY;
+                            downsampleScale = blurSigma.X >= 10f && blurSigma.Y >= 10f && fbSize.X >= 64 && fbSize.Y >= 64 ? 4 : 2;
+                        }
+
+                        if (downsampleScale > 1)
+                        {
+                            Vector2 stepSize = fbSize;
+
+                            for (int s = 2; s <= downsampleScale; s *= 2)
+                            {
+                                stepSize = new Vector2(Math.Max(1, MathF.Ceiling(stepSize.X * 0.5f)), Math.Max(1, MathF.Ceiling(stepSize.Y * 0.5f)));
+                                downsampleFrameBuffer(renderer, stepSize);
+                            }
+
+                            float scaledSigmaX = blurSigma.X / downsampleScale;
+                            float scaledSigmaY = blurSigma.Y / downsampleScale;
+                            int scaledRadiusX = Blur.KernelSize(scaledSigmaX);
+                            int scaledRadiusY = Blur.KernelSize(scaledSigmaY);
+
+                            if (scaledRadiusX > 0) drawBlurredFrameBuffer(renderer, scaledRadiusX, scaledSigmaX, Vector2.UnitX, stepSize);
+                            if (scaledRadiusY > 0) drawBlurredFrameBuffer(renderer, scaledRadiusY, scaledSigmaY, Vector2.UnitY, stepSize);
                         }
                         else
                         {
-                            (float sin, float cos) = MathF.SinCos(float.DegreesToRadians(blurRotation));
-                            dirX = new Vector2(cos, sin);
-                            dirY = new Vector2(-sin, cos);
-                        }
+                            Vector2 dirX;
+                            Vector2 dirY;
 
-                        if (blurRadius.X > 0) drawBlurredFrameBuffer(renderer, blurRadius.X, blurSigma.X, dirX);
-                        if (blurRadius.Y > 0) drawBlurredFrameBuffer(renderer, blurRadius.Y, blurSigma.Y, dirY);
+                            if (blurRotation == 0)
+                            {
+                                dirX = Vector2.UnitX;
+                                dirY = Vector2.UnitY;
+                            }
+                            else
+                            {
+                                (float sin, float cos) = MathF.SinCos(float.DegreesToRadians(blurRotation));
+                                dirX = new Vector2(cos, sin);
+                                dirY = new Vector2(-sin, cos);
+                            }
+
+                            if (blurRadius.X > 0) drawBlurredFrameBuffer(renderer, blurRadius.X, blurSigma.X, dirX);
+                            if (blurRadius.Y > 0) drawBlurredFrameBuffer(renderer, blurRadius.Y, blurSigma.Y, dirY);
+                        }
                     }
 
                     if (grayscaleStrength > 0) drawGrayscaleFrameBuffer(renderer, grayscaleStrength);
@@ -117,7 +152,44 @@ namespace osu.Framework.Graphics.Containers
             private IUniformBuffer<BlurParameters> blurParametersBuffer;
             private IUniformBuffer<GrayscaleParameters> grayscaleParametersBuffer;
 
-            private void drawBlurredFrameBuffer(IRenderer renderer, int kernelRadius, float sigma, Vector2 direction)
+            private void downsampleFrameBuffer(IRenderer renderer, Vector2 targetSize)
+            {
+                IFrameBuffer current = SharedData.CurrentEffectBuffer;
+                IFrameBuffer target = SharedData.GetNextEffectBuffer();
+
+                int width = (int)targetSize.X;
+                int height = (int)targetSize.Y;
+
+                renderer.SetBlend(BlendingParameters.None);
+
+                target.Size = targetSize;
+                target.Bind();
+
+                renderer.PushViewport(new RectangleI(0, 0, width, height));
+                renderer.PushScissor(new RectangleI(0, 0, width, height));
+                renderer.PushOrtho(new RectangleF(0, 0, width, height));
+                renderer.PushMaskingInfo(new MaskingInfo
+                {
+                    ScreenSpaceAABB = new RectangleI(0, 0, width, height),
+                    MaskingRect = new RectangleF(0, 0, width, height),
+                    ToMaskingSpace = Matrix3.Identity,
+                    BlendRange = 1,
+                    AlphaExponent = 1,
+                }, true);
+
+                BindTextureShader(renderer);
+                renderer.DrawFrameBuffer(current, new RectangleF(0, 0, width, height), ColourInfo.SingleColour(Color4.White));
+                UnbindTextureShader(renderer);
+
+                renderer.PopMaskingInfo();
+                renderer.PopOrtho();
+                renderer.PopScissor();
+                renderer.PopViewport();
+
+                target.Unbind();
+            }
+
+            private void drawBlurredFrameBuffer(IRenderer renderer, int kernelRadius, float sigma, Vector2 direction, Vector2? targetSizeOverride = null)
             {
                 blurParametersBuffer ??= renderer.CreateUniformBuffer<BlurParameters>();
 
@@ -126,8 +198,18 @@ namespace osu.Framework.Graphics.Containers
 
                 renderer.SetBlend(BlendingParameters.None);
 
-                using (BindFrameBuffer(target))
+                if (targetSizeOverride is { } targetSize)
                 {
+                    int width = (int)targetSize.X;
+                    int height = (int)targetSize.Y;
+
+                    target.Size = targetSize;
+                    target.Bind();
+
+                    renderer.PushViewport(new RectangleI(0, 0, width, height));
+                    renderer.PushScissor(new RectangleI(0, 0, width, height));
+                    renderer.PushOrtho(new RectangleF(0, 0, width, height));
+
                     blurParametersBuffer.Data = new BlurParameters
                     {
                         Radius = kernelRadius,
@@ -138,8 +220,32 @@ namespace osu.Framework.Graphics.Containers
 
                     blurShader.BindUniformBlock("m_BlurParameters", blurParametersBuffer);
                     blurShader.Bind();
-                    renderer.DrawFrameBuffer(current, new RectangleF(0, 0, current.Texture.Width, current.Texture.Height), ColourInfo.SingleColour(Color4.White));
+                    renderer.DrawFrameBuffer(current, new RectangleF(0, 0, width, height), ColourInfo.SingleColour(Color4.White));
                     blurShader.Unbind();
+
+                    renderer.PopOrtho();
+                    renderer.PopScissor();
+                    renderer.PopViewport();
+
+                    target.Unbind();
+                }
+                else
+                {
+                    using (BindFrameBuffer(target))
+                    {
+                        blurParametersBuffer.Data = new BlurParameters
+                        {
+                            Radius = kernelRadius,
+                            Sigma = sigma,
+                            TexSize = current.Size,
+                            Direction = direction
+                        };
+
+                        blurShader.BindUniformBlock("m_BlurParameters", blurParametersBuffer);
+                        blurShader.Bind();
+                        renderer.DrawFrameBuffer(current, new RectangleF(0, 0, current.Texture.Width, current.Texture.Height), ColourInfo.SingleColour(Color4.White));
+                        blurShader.Unbind();
+                    }
                 }
             }
 

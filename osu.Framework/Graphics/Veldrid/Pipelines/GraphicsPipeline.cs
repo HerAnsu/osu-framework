@@ -26,14 +26,19 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
 
         private readonly Dictionary<PipelineKey, Pipeline> pipelineCache = new Dictionary<PipelineKey, Pipeline>();
         private readonly VeldridTextureResources?[] attachedTextures = new VeldridTextureResources?[max_texture_units];
-        private readonly List<(string Name, IVeldridUniformBuffer Buffer)> attachedUniformBuffers = new List<(string, IVeldridUniformBuffer)>(4);
-        private readonly Dictionary<IVeldridUniformBuffer, uint> uniformBufferOffsets = new Dictionary<IVeldridUniformBuffer, uint>();
+        private IVeldridUniformBuffer?[] attachedUniformBuffers = new IVeldridUniformBuffer?[16];
+        private readonly List<int> attachedUniformBlockIds = new List<int>(8);
 
         private ResourceSet?[] boundResourceSets = new ResourceSet?[initial_resource_set_capacity];
         private uint[] boundResourceOffsets = new uint[initial_resource_set_capacity];
         private bool[] boundResourceHasOffsets = new bool[initial_resource_set_capacity];
 
         private uint attachedTextureMask;
+
+        private BlendingParameters? lastBlendingParameters;
+        private BlendingMask? lastBlendingMask;
+        private DepthInfo? lastDepthInfo;
+        private StencilInfo? lastStencilInfo;
 
         private GraphicsPipelineDescription pipelineDesc = new GraphicsPipelineDescription
         {
@@ -66,11 +71,18 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
 
             Array.Clear(attachedTextures);
             attachedTextureMask = 0;
-            attachedUniformBuffers.Clear();
-            uniformBufferOffsets.Clear();
+
+            for (int i = 0; i < attachedUniformBlockIds.Count; i++)
+                attachedUniformBuffers[attachedUniformBlockIds[i]] = null;
+
+            attachedUniformBlockIds.Clear();
             Array.Clear(boundResourceSets);
             Array.Clear(boundResourceOffsets);
             Array.Clear(boundResourceHasOffsets);
+            lastBlendingParameters = null;
+            lastBlendingMask = null;
+            lastDepthInfo = null;
+            lastStencilInfo = null;
             currentFrameBuffer = null;
             currentShader = null;
             currentIndexBuffer = null;
@@ -130,6 +142,11 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="blendingParameters">The blending parameters.</param>
         public void SetBlend(BlendingParameters blendingParameters)
         {
+            if (lastBlendingParameters is { } last && last.Equals(blendingParameters))
+                return;
+
+            lastBlendingParameters = blendingParameters;
+
             ref var attachment = ref pipelineDesc.BlendState.AttachmentStates[0];
             bool blendEnabled = !blendingParameters.IsDisabled;
             var srcColor = blendingParameters.Source.ToBlendFactor();
@@ -166,6 +183,11 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="blendingMask">The blending mask.</param>
         public void SetBlendMask(BlendingMask blendingMask)
         {
+            if (lastBlendingMask is { } last && last == blendingMask)
+                return;
+
+            lastBlendingMask = blendingMask;
+
             ColorWriteMask mask = blendingMask.ToColorWriteMask();
 
             if (pipelineDesc.BlendState.AttachmentStates[0].ColorWriteMask == mask)
@@ -207,6 +229,11 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="depthInfo">The depth parameters.</param>
         public void SetDepthInfo(DepthInfo depthInfo)
         {
+            if (lastDepthInfo is { } last && last.Equals(depthInfo))
+                return;
+
+            lastDepthInfo = depthInfo;
+
             var comparison = depthInfo.Function.ToComparisonKind();
 
             if (pipelineDesc.DepthStencilState.DepthTestEnabled == depthInfo.DepthTest
@@ -228,6 +255,11 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="stencilInfo">The stencil parameters.</param>
         public void SetStencilInfo(StencilInfo stencilInfo)
         {
+            if (lastStencilInfo is { } last && last.Equals(stencilInfo))
+                return;
+
+            lastStencilInfo = stencilInfo;
+
             uint reference = (uint)stencilInfo.TestValue;
             byte mask = (byte)stencilInfo.Mask;
             var pass = stencilInfo.TestPassedOperation.ToStencilOperation();
@@ -352,25 +384,16 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
         /// <param name="buffer">The uniform buffer.</param>
         public void AttachUniformBuffer(string name, IVeldridUniformBuffer buffer)
         {
-            for (int i = 0; i < attachedUniformBuffers.Count; i++)
-            {
-                if (ReferenceEquals(attachedUniformBuffers[i].Name, name) || attachedUniformBuffers[i].Name == name)
-                {
-                    attachedUniformBuffers[i] = (name, buffer);
-                    return;
-                }
-            }
+            int blockId = VeldridShader.GetUniformBlockId(name);
 
-            attachedUniformBuffers.Add((name, buffer));
+            if ((uint)blockId >= (uint)attachedUniformBuffers.Length)
+                Array.Resize(ref attachedUniformBuffers, Math.Max(attachedUniformBuffers.Length * 2, blockId + 1));
+
+            if (attachedUniformBuffers[blockId] == null)
+                attachedUniformBlockIds.Add(blockId);
+
+            attachedUniformBuffers[blockId] = buffer;
         }
-
-        /// <summary>
-        /// Sets the offset of a uniform buffer.
-        /// </summary>
-        /// <param name="buffer">The uniform buffer.</param>
-        /// <param name="bufferOffsetInBytes">The offset in the uniform buffer.</param>
-        public void SetUniformBufferOffset(IVeldridUniformBuffer buffer, uint bufferOffsetInBytes)
-            => uniformBufferOffsets[buffer] = bufferOffsetInBytes;
 
         /// <summary>
         /// Draws vertices from the active vertex buffer.
@@ -434,17 +457,18 @@ namespace osu.Framework.Graphics.Veldrid.Pipelines
             }
 
             // Bind only uniform buffer resource sets that changed since the previous draw call.
-            bool hasDynamicOffsets = uniformBufferOffsets.Count > 0;
-
-            for (int i = 0; i < attachedUniformBuffers.Count; i++)
+            for (int i = 0; i < attachedUniformBlockIds.Count; i++)
             {
-                var (name, buffer) = attachedUniformBuffers[i];
-                var layout = currentShader.GetUniformBufferLayout(name);
+                int blockId = attachedUniformBlockIds[i];
+                IVeldridUniformBuffer? buffer = attachedUniformBuffers[blockId];
+                if (buffer == null)
+                    continue;
+
+                var layout = currentShader.GetUniformBufferLayout(blockId);
                 if (layout == null)
                     continue;
 
-                uint bufferOffset = hasDynamicOffsets ? uniformBufferOffsets.GetValueOrDefault(buffer) : 0;
-                bindResourceSet(layout.Set, buffer.GetResourceSet(layout.Layout), bufferOffset, hasOffset: true);
+                bindResourceSet(layout.Set, buffer.GetResourceSet(layout.Layout), buffer.CurrentOffsetInBytes, hasOffset: true);
             }
 
             int indexStart = currentIndexBuffer.TranslateToIndex(vertexStart);

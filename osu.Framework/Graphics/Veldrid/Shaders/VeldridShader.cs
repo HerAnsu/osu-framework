@@ -36,6 +36,8 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
         private ShaderDescription fragmentShaderDescription;
 
         private const string global_uniforms_name = "g_GlobalUniforms";
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> uniform_block_ids = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        private static int next_uniform_block_id;
 
         public int LayoutCount => uniformLayouts.Count + textureLayouts.Count;
 
@@ -44,6 +46,7 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
         private readonly Dictionary<string, VeldridUniformLayout> uniformLayouts = new Dictionary<string, VeldridUniformLayout>();
         private readonly List<VeldridUniformLayout> textureLayouts = new List<VeldridUniformLayout>();
         private (string Name, VeldridUniformLayout Layout)[] uniformLayoutList = Array.Empty<(string, VeldridUniformLayout)>();
+        private VeldridUniformLayout?[] uniformLayoutsById = Array.Empty<VeldridUniformLayout?>();
         private VeldridUniformLayout? globalUniformsLayout;
 
         public VeldridShader(IVeldridRenderer renderer, string name, VeldridShaderPart[] parts, ShaderCompilationStore compilationStore)
@@ -99,7 +102,30 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
             renderer.BindUniformBuffer(blockName, buffer);
         }
 
+        public static int GetUniformBlockId(string name)
+        {
+            if (ReferenceEquals(name, global_uniforms_name))
+                return 0;
+
+            if (uniform_block_ids.TryGetValue(name, out int id))
+                return id;
+
+            if (name == global_uniforms_name)
+            {
+                uniform_block_ids.TryAdd(name, 0);
+                return 0;
+            }
+
+            return uniform_block_ids.GetOrAdd(name, static _ => System.Threading.Interlocked.Increment(ref next_uniform_block_id));
+        }
+
         public VeldridUniformLayout? GetTextureLayout(int textureUnit) => (uint)textureUnit >= (uint)textureLayouts.Count ? null : textureLayouts[textureUnit];
+
+        public VeldridUniformLayout? GetUniformBufferLayout(int blockId)
+        {
+            var byId = uniformLayoutsById;
+            return (uint)blockId < (uint)byId.Length ? byId[blockId] : null;
+        }
 
         public VeldridUniformLayout? GetUniformBufferLayout(string name)
         {
@@ -227,17 +253,30 @@ namespace osu.Framework.Graphics.Veldrid.Shaders
                 {
                     uniformLayoutList = new (string Name, VeldridUniformLayout Layout)[uniformLayouts.Count];
                     int idx = 0;
+                    int maxBlockId = 0;
 
                     foreach (var (uName, ul) in uniformLayouts)
                     {
                         string internedName = uName == global_uniforms_name ? global_uniforms_name : uName;
                         uniformLayoutList[idx++] = (internedName, ul);
 
+                        int blockId = GetUniformBlockId(internedName);
+                        if (blockId > maxBlockId)
+                            maxBlockId = blockId;
+
                         if (ReferenceEquals(internedName, global_uniforms_name))
                             globalUniformsLayout = ul;
 
                         if ((uint)ul.Set < (uint)allLayouts.Length)
                             allLayouts[ul.Set] = ul.Layout;
+                    }
+
+                    uniformLayoutsById = new VeldridUniformLayout?[maxBlockId + 1];
+
+                    for (int i = 0; i < uniformLayoutList.Length; i++)
+                    {
+                        var entry = uniformLayoutList[i];
+                        uniformLayoutsById[GetUniformBlockId(entry.Name)] = entry.Layout;
                     }
                 }
 

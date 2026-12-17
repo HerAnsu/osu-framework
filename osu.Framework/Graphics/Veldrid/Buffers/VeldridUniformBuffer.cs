@@ -13,6 +13,8 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
 {
     internal interface IVeldridUniformBuffer : IDisposable
     {
+        uint CurrentOffsetInBytes => 0;
+
         /// <summary>
         /// Gets the <see cref="ResourceSet"/> containing the buffer attached to the given layout.
         /// </summary>
@@ -51,6 +53,9 @@ namespace osu.Framework.Graphics.Veldrid.Buffers
             get => data;
             set
             {
+                if (registeredForReset && data.Equals(value))
+                    return;
+
                 data = value;
                 hasPendingData = true;
 

@@ -23,12 +23,16 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         private TData data;
         private ChunkReference currentChunk;
+        private uint currentOffsetInBytes;
+        private uint lastDisposalCount;
         private ResourceReference cachedBufferReference;
         private bool hasUploadedThisFrame;
 
         private ChunkReference lastChunk;
         private ResourceLayout? lastLayout;
         private ResourceSet? lastResourceSet;
+
+        public uint CurrentOffsetInBytes => currentOffsetInBytes;
 
         public DeferredUniformBuffer(DeferredRenderer renderer)
         {
@@ -77,8 +81,11 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         public UniformBufferReference Write(in MemoryReference memory)
             => renderer.Context.UniformBufferManager.Write(memory);
 
-        public void Activate(UniformBufferChunk chunk)
-            => currentChunk = new ChunkReference(renderer, chunk);
+        public void Activate(UniformBufferChunk chunk, uint offsetInBytes)
+        {
+            currentChunk = new ChunkReference(renderer, chunk);
+            currentOffsetInBytes = offsetInBytes;
+        }
 
         ResourceSet IVeldridUniformBuffer.GetResourceSet(ResourceLayout layout)
         {
@@ -104,27 +111,35 @@ namespace osu.Framework.Graphics.Rendering.Deferred
 
         void IVeldridUniformBuffer.ResetCounters()
         {
-            foreach (((ChunkReference chunk, ResourceLayout layout) key, ResourceSet set) in bufferChunks)
+            uint disposalCount = renderer.Context.UniformBufferManager.BufferDisposalCount;
+
+            if (lastDisposalCount != disposalCount)
             {
-                if (key.chunk.Buffer.IsDisposed)
+                lastDisposalCount = disposalCount;
+
+                foreach (((ChunkReference chunk, ResourceLayout layout) key, ResourceSet set) in bufferChunks)
                 {
-                    dead_chunks.Add(key);
-                    set.Dispose();
+                    if (key.chunk.Buffer.IsDisposed)
+                    {
+                        dead_chunks.Add(key);
+                        set.Dispose();
+                    }
+                }
+
+                if (dead_chunks.Count > 0)
+                {
+                    foreach (var key in dead_chunks)
+                        bufferChunks.Remove(key);
+
+                    dead_chunks.Clear();
+                    lastResourceSet = null;
+                    lastLayout = null;
+                    lastChunk = default;
                 }
             }
 
-            if (dead_chunks.Count > 0)
-            {
-                foreach (var key in dead_chunks)
-                    bufferChunks.Remove(key);
-
-                dead_chunks.Clear();
-                lastResourceSet = null;
-                lastLayout = null;
-                lastChunk = default;
-            }
-
             currentChunk = default;
+            currentOffsetInBytes = 0;
             hasUploadedThisFrame = false;
         }
 

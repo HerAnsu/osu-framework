@@ -48,6 +48,8 @@ namespace osu.Framework.Graphics.Rendering.Deferred.Allocation
         private int currentBuffer;
         private int currentWriteIndex;
 
+        public uint BufferDisposalCount => uniformBufferPool.DisposalCount;
+
         public UniformBufferManager(DeferredContext context)
         {
             this.context = context;

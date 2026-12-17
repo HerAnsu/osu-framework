@@ -20,6 +20,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
             => Renderer.Graphics;
 
         public readonly List<RenderEvent> RenderEvents = new List<RenderEvent>();
+        public readonly List<int> UploadEventIndices = new List<int>();
 
         public readonly DeferredRenderer Renderer;
         public readonly ResourceAllocator Allocator;
@@ -37,6 +38,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         public void NewFrame()
         {
             RenderEvents.Clear();
+            UploadEventIndices.Clear();
             Allocator.NewFrame();
             UniformBufferManager.NewFrame();
             VertexManager.Reset();
@@ -110,6 +112,18 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         /// <param name="renderEvent">The render event.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void EnqueueEvent(in RenderEvent renderEvent)
-            => RenderEvents.Add(renderEvent);
+        {
+            int index = RenderEvents.Count;
+            RenderEvents.Add(renderEvent);
+
+            switch (renderEvent.Type)
+            {
+                case RenderEventType.AddPrimitiveToBatch:
+                case RenderEventType.SetUniformBufferData:
+                case RenderEventType.SetShaderStorageBufferObjectData:
+                    UploadEventIndices.Add(index);
+                    break;
+            }
+        }
     }
 }

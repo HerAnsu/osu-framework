@@ -68,6 +68,8 @@ namespace osu.Framework.Graphics.Veldrid
             updateStats();
         }
 
+        public uint DisposalCount { get; private set; }
+
         /// <summary>
         /// Updates the current execution index and frees any resources that have not been used for
         /// <see cref="Rendering.Renderer.RESOURCE_FREE_NO_USAGE_LENGTH"/> executions.
@@ -86,6 +88,7 @@ namespace osu.Framework.Graphics.Veldrid
                 {
                     item.Resource.Dispose();
                     available.RemoveAt(0);
+                    DisposalCount++;
                 }
             }
 

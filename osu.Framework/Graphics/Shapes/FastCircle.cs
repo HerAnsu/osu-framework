@@ -89,40 +89,51 @@ namespace osu.Framework.Graphics.Shapes
 
                 shader.Bind();
 
-                var vertexAction = renderer.DefaultQuadBatch.AddAction;
-
-                vertexAction(new TexturedVertex2D(renderer)
+                var v0 = new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.BottomLeft,
                     TexturePosition = new Vector2(0, drawRectangle.W),
                     TextureRect = drawRectangle,
                     BlendRange = blend,
                     Colour = DrawColourInfo.Colour.BottomLeft.SRGB,
-                });
-                vertexAction(new TexturedVertex2D(renderer)
+                };
+                var v1 = new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.BottomRight,
                     TexturePosition = new Vector2(drawRectangle.Z, drawRectangle.W),
                     TextureRect = drawRectangle,
                     BlendRange = blend,
                     Colour = DrawColourInfo.Colour.BottomRight.SRGB,
-                });
-                vertexAction(new TexturedVertex2D(renderer)
+                };
+                var v2 = new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.TopRight,
                     TexturePosition = new Vector2(drawRectangle.Z, 0),
                     TextureRect = drawRectangle,
                     BlendRange = blend,
                     Colour = DrawColourInfo.Colour.TopRight.SRGB,
-                });
-                vertexAction(new TexturedVertex2D(renderer)
+                };
+                var v3 = new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.TopLeft,
                     TexturePosition = Vector2.Zero,
                     TextureRect = drawRectangle,
                     BlendRange = blend,
                     Colour = DrawColourInfo.Colour.TopLeft.SRGB,
-                });
+                };
+
+                if (renderer.DefaultQuadBatch is IQuadVertexBatch<TexturedVertex2D> quadBatch)
+                {
+                    quadBatch.AddQuad(in v0, in v1, in v2, in v3);
+                }
+                else
+                {
+                    var vertexAction = renderer.DefaultQuadBatch.AddAction;
+                    vertexAction(v0);
+                    vertexAction(v1);
+                    vertexAction(v2);
+                    vertexAction(v3);
+                }
 
                 shader.Unbind();
             }

@@ -342,36 +342,43 @@ namespace osu.Framework.Graphics.Audio
                 int startIndex = (int)Math.Clamp(localMaskingRectangle.Left / separation, 0, points.Count - 1);
                 int endIndex = (int)Math.Clamp(localMaskingRectangle.Right / separation + 1, 0, points.Count - 1);
 
+                var pointSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points);
+                var matrix = DrawInfo.Matrix;
+                var drawColour = DrawColourInfo.Colour;
+                var vertexAction = vertexBatch.AddAction;
+                float height = drawSize.Y * 0.5f;
+
                 for (int i = startIndex; i < endIndex; i++)
                 {
                     float leftX = i * separation;
                     float rightX = (i + 1) * separation;
 
                     Color4 frequencyColour = baseColour;
+                    ref readonly Waveform.Point point = ref pointSpan[i];
+                    ref readonly Waveform.Point nextPoint = ref pointSpan[i + 1];
 
                     // colouring is applied in the order of interest to a viewer.
-                    frequencyColour = Interpolation.ValueAt(points[i].MidIntensity / midMax, frequencyColour, midColour, 0, 1);
+                    frequencyColour = Interpolation.ValueAt(point.MidIntensity / midMax, frequencyColour, midColour, 0, 1);
                     // high end (cymbal) can help find beat, so give it priority over mids.
-                    frequencyColour = Interpolation.ValueAt(points[i].HighIntensity / highMax, frequencyColour, highColour, 0, 1);
+                    frequencyColour = Interpolation.ValueAt(point.HighIntensity / highMax, frequencyColour, highColour, 0, 1);
                     // low end (bass drum) is generally the best visual aid for beat matching, so give it priority over high/mid.
-                    frequencyColour = Interpolation.ValueAt(points[i].LowIntensity / lowMax, frequencyColour, lowColour, 0, 1);
+                    frequencyColour = Interpolation.ValueAt(point.LowIntensity / lowMax, frequencyColour, lowColour, 0, 1);
 
-                    ColourInfo finalColour = DrawColourInfo.Colour;
+                    ColourInfo finalColour = drawColour;
                     finalColour.ApplyChild(frequencyColour);
 
-                    float height = drawSize.Y / 2;
-
                     Quad quadToDraw = new Quad(
-                        new Vector2(leftX, height - points[i].AmplitudeLeft * height),
-                        new Vector2(rightX, height - points[i + 1].AmplitudeLeft * height),
-                        new Vector2(leftX, height + points[i].AmplitudeRight * height),
-                        new Vector2(rightX, height + points[i + 1].AmplitudeRight * height)
+                        new Vector2(leftX, height - point.AmplitudeLeft * height),
+                        new Vector2(rightX, height - nextPoint.AmplitudeLeft * height),
+                        new Vector2(leftX, height + point.AmplitudeRight * height),
+                        new Vector2(rightX, height + nextPoint.AmplitudeRight * height)
                     );
 
-                    quadToDraw *= DrawInfo.Matrix;
+                    quadToDraw *= matrix;
 
-                    if (quadToDraw.Size.X != 0 && quadToDraw.Size.Y != 0)
-                        renderer.DrawQuad(texture, quadToDraw, finalColour, null, vertexBatch.AddAction, Vector2.Divide(localInflationAmount, quadToDraw.Size));
+                    Vector2 quadSize = quadToDraw.Size;
+                    if (quadSize.X != 0 && quadSize.Y != 0)
+                        renderer.DrawQuad(texture, quadToDraw, finalColour, null, vertexAction, Vector2.Divide(localInflationAmount, quadSize));
                 }
 
                 shader.Unbind();

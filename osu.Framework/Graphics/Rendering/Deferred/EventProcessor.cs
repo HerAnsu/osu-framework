@@ -88,10 +88,11 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         private void processUploads()
         {
             Span<RenderEvent> events = CollectionsMarshal.AsSpan(context.RenderEvents);
+            ReadOnlySpan<int> uploadIndices = CollectionsMarshal.AsSpan(context.UploadEventIndices);
 
-            for (int i = 0; i < events.Length; i++)
+            for (int i = 0; i < uploadIndices.Length; i++)
             {
-                ref RenderEvent renderEvent = ref events[i];
+                ref RenderEvent renderEvent = ref events[uploadIndices[i]];
 
                 switch (renderEvent.Type)
                 {
@@ -281,8 +282,7 @@ namespace osu.Framework.Graphics.Rendering.Deferred
         {
             IDeferredUniformBuffer buffer = context.Dereference<IDeferredUniformBuffer>(e.Buffer);
 
-            buffer.Activate(e.Range.Chunk);
-            graphics.SetUniformBufferOffset(buffer, (uint)e.Range.OffsetInChunk);
+            buffer.Activate(e.Range.Chunk, (uint)e.Range.OffsetInChunk);
         }
     }
 }
