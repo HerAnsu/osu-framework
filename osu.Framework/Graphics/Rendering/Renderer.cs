@@ -161,6 +161,13 @@ namespace osu.Framework.Graphics.Rendering
         }
 
         private GlobalUniformDirtyFlags globalUniformsDirty;
+        private bool hasUploadedGlobalUniforms;
+        private bool lastUploadedUsingBackbuffer;
+        private Matrix4 lastUploadedProjectionMatrix;
+        private bool lastUploadedIsMaskingActive;
+        private MaskingInfo lastUploadedMaskingInfo;
+        private int lastUploadedWrapModeS;
+        private int lastUploadedWrapModeT;
 
         private static readonly GlobalStatistic<int>[] flush_source_statistics;
 
@@ -241,6 +248,7 @@ namespace osu.Framework.Graphics.Rendering
             }
 
             globalUniformsDirty = GlobalUniformDirtyFlags.All;
+            hasUploadedGlobalUniforms = false;
             currentActiveBatch = null;
             CurrentBlendingParameters = new BlendingParameters();
             currentMaskingInfo = default;
@@ -1049,81 +1057,121 @@ namespace osu.Framework.Graphics.Rendering
             {
                 ref var u = ref cachedGlobalUniformData;
                 var dirty = globalUniformsDirty;
+                bool uploadRequired = !hasUploadedGlobalUniforms;
 
                 if ((dirty & GlobalUniformDirtyFlags.Backbuffer) != 0)
-                    u.BackbufferDraw = UsingBackbuffer;
+                {
+                    if (!hasUploadedGlobalUniforms || lastUploadedUsingBackbuffer != UsingBackbuffer)
+                    {
+                        u.BackbufferDraw = UsingBackbuffer;
+                        lastUploadedUsingBackbuffer = UsingBackbuffer;
+                        uploadRequired = true;
+                    }
+                }
 
                 if ((dirty & GlobalUniformDirtyFlags.Projection) != 0)
-                    u.ProjMatrix = ProjectionMatrix;
+                {
+                    if (!hasUploadedGlobalUniforms || lastUploadedProjectionMatrix != ProjectionMatrix)
+                    {
+                        u.ProjMatrix = ProjectionMatrix;
+                        lastUploadedProjectionMatrix = ProjectionMatrix;
+                        uploadRequired = true;
+                    }
+                }
 
                 if ((dirty & GlobalUniformDirtyFlags.Masking) != 0)
                 {
-                    u.IsMasking = IsMaskingActive;
+                    bool maskingChanged = !hasUploadedGlobalUniforms
+                                          || lastUploadedIsMaskingActive != IsMaskingActive
+                                          || (IsMaskingActive && lastUploadedMaskingInfo != currentMaskingInfo);
 
-                    if (IsMaskingActive)
+                    if (maskingChanged)
                     {
-                        u.ToMaskingSpace = currentMaskingInfo.ToMaskingSpace;
-                        u.CornerRadius = currentMaskingInfo.CornerRadius;
-                        u.CornerExponent = currentMaskingInfo.CornerExponent;
-                        u.InvCornerExponent = 1f / currentMaskingInfo.CornerExponent;
-                        u.MaskingRect = new Vector4(
-                            currentMaskingInfo.MaskingRect.Left,
-                            currentMaskingInfo.MaskingRect.Top,
-                            currentMaskingInfo.MaskingRect.Right,
-                            currentMaskingInfo.MaskingRect.Bottom);
+                        u.IsMasking = IsMaskingActive;
+                        lastUploadedIsMaskingActive = IsMaskingActive;
 
-                        if (currentMaskingInfo.BorderThickness > 0)
+                        if (IsMaskingActive)
                         {
-                            u.BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange;
+                            lastUploadedMaskingInfo = currentMaskingInfo;
+                            u.ToMaskingSpace = currentMaskingInfo.ToMaskingSpace;
+                            u.CornerRadius = currentMaskingInfo.CornerRadius;
+                            u.CornerExponent = currentMaskingInfo.CornerExponent;
+                            u.InvCornerExponent = 1f / currentMaskingInfo.CornerExponent;
+                            u.MaskingRect = new Vector4(
+                                currentMaskingInfo.MaskingRect.Left,
+                                currentMaskingInfo.MaskingRect.Top,
+                                currentMaskingInfo.MaskingRect.Right,
+                                currentMaskingInfo.MaskingRect.Bottom);
 
-                            if (currentMaskingInfo.BorderColour.HasSingleColour)
+                            if (currentMaskingInfo.BorderThickness > 0)
                             {
-                                var c = currentMaskingInfo.BorderColour.TopLeft.SRGB;
-                                u.BorderColour = new Matrix4(
-                                    c.R, c.G, c.B, c.A,
-                                    c.R, c.G, c.B, c.A,
-                                    c.R, c.G, c.B, c.A,
-                                    c.R, c.G, c.B, c.A);
+                                u.BorderThickness = currentMaskingInfo.BorderThickness / currentMaskingInfo.BlendRange;
+
+                                if (currentMaskingInfo.BorderColour.HasSingleColour)
+                                {
+                                    var c = currentMaskingInfo.BorderColour.TopLeft.SRGB;
+                                    u.BorderColour = new Matrix4(
+                                        c.R, c.G, c.B, c.A,
+                                        c.R, c.G, c.B, c.A,
+                                        c.R, c.G, c.B, c.A,
+                                        c.R, c.G, c.B, c.A);
+                                }
+                                else
+                                {
+                                    var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
+                                    var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
+                                    var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
+                                    var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
+
+                                    u.BorderColour = new Matrix4(
+                                        tl.R, tl.G, tl.B, tl.A,
+                                        bl.R, bl.G, bl.B, bl.A,
+                                        tr.R, tr.G, tr.B, tr.A,
+                                        br.R, br.G, br.B, br.A);
+                                }
                             }
                             else
                             {
-                                var tl = currentMaskingInfo.BorderColour.TopLeft.SRGB;
-                                var bl = currentMaskingInfo.BorderColour.BottomLeft.SRGB;
-                                var tr = currentMaskingInfo.BorderColour.TopRight.SRGB;
-                                var br = currentMaskingInfo.BorderColour.BottomRight.SRGB;
-
-                                u.BorderColour = new Matrix4(
-                                    tl.R, tl.G, tl.B, tl.A,
-                                    bl.R, bl.G, bl.B, bl.A,
-                                    tr.R, tr.G, tr.B, tr.A,
-                                    br.R, br.G, br.B, br.A);
+                                u.BorderThickness = 0;
                             }
-                        }
-                        else
-                        {
-                            u.BorderThickness = 0;
+
+                            u.MaskingBlendRange = currentMaskingInfo.BlendRange;
+                            u.InvMaskingBlendRange = 1f / currentMaskingInfo.BlendRange;
+                            u.FadeStart = MathF.Max(currentMaskingInfo.CornerRadius * u.InvMaskingBlendRange, 1f);
+                            u.AlphaExponent = currentMaskingInfo.AlphaExponent;
+                            u.InvAlphaExponent = 1f / currentMaskingInfo.AlphaExponent;
+                            u.EdgeOffset = currentMaskingInfo.EdgeOffset;
+                            u.DiscardInner = currentMaskingInfo.Hollow;
+
+                            if (currentMaskingInfo.Hollow)
+                                u.InnerCornerRadius = currentMaskingInfo.HollowCornerRadius;
                         }
 
-                        u.MaskingBlendRange = currentMaskingInfo.BlendRange;
-                        u.InvMaskingBlendRange = 1f / currentMaskingInfo.BlendRange;
-                        u.FadeStart = MathF.Max(currentMaskingInfo.CornerRadius * u.InvMaskingBlendRange, 1f);
-                        u.AlphaExponent = currentMaskingInfo.AlphaExponent;
-                        u.InvAlphaExponent = 1f / currentMaskingInfo.AlphaExponent;
-                        u.EdgeOffset = currentMaskingInfo.EdgeOffset;
-                        u.DiscardInner = currentMaskingInfo.Hollow;
-
-                        if (currentMaskingInfo.Hollow)
-                            u.InnerCornerRadius = currentMaskingInfo.HollowCornerRadius;
+                        uploadRequired = true;
                     }
                 }
 
                 if ((dirty & GlobalUniformDirtyFlags.WrapMode) != 0)
                 {
-                    u.WrapModeS = (int)CurrentWrapModeS;
-                    u.WrapModeT = (int)CurrentWrapModeT;
+                    int wrapS = (int)CurrentWrapModeS;
+                    int wrapT = (int)CurrentWrapModeT;
+
+                    if (!hasUploadedGlobalUniforms || lastUploadedWrapModeS != wrapS || lastUploadedWrapModeT != wrapT)
+                    {
+                        u.WrapModeS = wrapS;
+                        u.WrapModeT = wrapT;
+                        lastUploadedWrapModeS = wrapS;
+                        lastUploadedWrapModeT = wrapT;
+                        uploadRequired = true;
+                    }
                 }
 
-                globalUniformBuffer!.Data = u;
+                if (uploadRequired)
+                {
+                    globalUniformBuffer!.Data = u;
+                    hasUploadedGlobalUniforms = true;
+                }
+
                 globalUniformsDirty = GlobalUniformDirtyFlags.None;
             }
 

@@ -46,12 +46,12 @@ namespace osu.Framework.Graphics.Rendering
             left.CornerRadius == right.CornerRadius &&
             left.CornerExponent == right.CornerExponent &&
             left.BorderThickness == right.BorderThickness &&
-            left.BorderColour.Equals(in right.BorderColour) &&
+            (left.BorderThickness == 0 || left.BorderColour.Equals(in right.BorderColour)) &&
             left.BlendRange == right.BlendRange &&
             left.AlphaExponent == right.AlphaExponent &&
             left.EdgeOffset == right.EdgeOffset &&
             left.Hollow == right.Hollow &&
-            left.HollowCornerRadius == right.HollowCornerRadius;
+            (!left.Hollow || left.HollowCornerRadius == right.HollowCornerRadius);
 
         public static bool operator !=(in MaskingInfo left, in MaskingInfo right) => !(left == right);
 
