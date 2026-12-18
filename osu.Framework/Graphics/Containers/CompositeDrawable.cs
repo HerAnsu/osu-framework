@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using osuTK;
@@ -246,14 +247,90 @@ namespace osu.Framework.Graphics.Containers
             }
         }
 
+        private bool maskingSubTreeDirty = true;
+        private byte dirtyDrawNodeMask = 0b111;
+        internal bool HasProxyInSubTree { get; private set; }
+        internal bool HasCustomIsPresentInSubTree { get; private set; }
+        private volatile bool allChildrenStaticAndAlive;
+
+        internal static DrawableTypeFlags GetCompositeTypeFlags(Type type)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            DrawableTypeFlags result = DrawableTypeFlags.None;
+
+            if (type.GetMethod(nameof(UpdateChildrenLife), flags, Type.EmptyTypes)?.DeclaringType != typeof(CompositeDrawable))
+                result |= DrawableTypeFlags.CustomUpdateChildrenLife;
+
+            if (type.GetMethod(nameof(CheckChildrenLife), flags, Type.EmptyTypes)?.DeclaringType != typeof(CompositeDrawable))
+                result |= DrawableTypeFlags.CustomCheckChildrenLife;
+
+            if (type.GetMethod(nameof(UpdateAfterChildrenLife), flags, Type.EmptyTypes)?.DeclaringType != typeof(CompositeDrawable))
+                result |= DrawableTypeFlags.CustomUpdateAfterChildrenLife;
+
+            if (type.GetMethod(nameof(UpdateAfterChildren), flags, Type.EmptyTypes)?.DeclaringType != typeof(CompositeDrawable))
+                result |= DrawableTypeFlags.CustomUpdateAfterChildren;
+
+            if (type.GetMethod(nameof(UpdateAfterAutoSize), flags, Type.EmptyTypes)?.DeclaringType != typeof(CompositeDrawable))
+                result |= DrawableTypeFlags.CustomUpdateAfterAutoSize;
+
+            if (type.GetMethod(nameof(CreateDrawNode), BindingFlags.Instance | BindingFlags.Public)?.DeclaringType != typeof(CompositeDrawable))
+                result |= DrawableTypeFlags.CustomCreateDrawNode;
+
+            return result;
+        }
+
+        internal void MarkSubTreeDirty(bool maskingDirty, bool drawNodeDirty)
+        {
+            for (var c = this; c != null; c = c.Parent)
+            {
+                bool changed = false;
+
+                if (maskingDirty && !c.maskingSubTreeDirty)
+                {
+                    c.maskingSubTreeDirty = true;
+                    changed = true;
+                }
+
+                if (drawNodeDirty && c.dirtyDrawNodeMask != 0b111)
+                {
+                    c.dirtyDrawNodeMask = 0b111;
+                    changed = true;
+                }
+
+                if (!changed)
+                    break;
+            }
+        }
+
+        internal void MarkDynamicSubTreeFlags(bool hasProxy, bool hasCustomIsPresent)
+        {
+            for (var c = this; c != null; c = c.Parent)
+            {
+                bool changed = false;
+
+                if (hasProxy && !c.HasProxyInSubTree)
+                {
+                    c.HasProxyInSubTree = true;
+                    changed = true;
+                }
+
+                if (hasCustomIsPresent && !c.HasCustomIsPresentInSubTree)
+                {
+                    c.HasCustomIsPresentInSubTree = true;
+                    changed = true;
+                }
+
+                if (!changed)
+                    break;
+            }
+        }
+
+        internal void InvalidateChildrenLife() => allChildrenStaticAndAlive = false;
+
         [BackgroundDependencyLoader(true)]
         private void load(ShaderManager shaders, CancellationToken? cancellation)
         {
-            // TODO: The following code is more correct, but leads to a performance degradation. Needs further investigation as to why this is the case.
-            // Also, see disabled tests in `TestSceneCompositeDrawable`.
-            //
-            // hasCustomDrawNode = GetType().GetMethod(nameof(CreateDrawNode), BindingFlags.Instance | BindingFlags.NonPublic)?.DeclaringType != typeof(CompositeDrawable);
-            hasCustomDrawNode = GetType().GetMethod(nameof(CreateDrawNode))?.DeclaringType != typeof(CompositeDrawable);
+            hasCustomDrawNode = (TypeFlags & DrawableTypeFlags.CustomCreateDrawNode) != 0;
 
             Shader ??= shaders?.Load(VertexShaderDescriptor.TEXTURE_2, FragmentShaderDescriptor.TEXTURE);
 
@@ -516,6 +593,8 @@ namespace osu.Framework.Graphics.Containers
                 drawable.Parent = null;
                 drawable.IsAlive = false;
 
+                MarkSubTreeDirty(true, true);
+
                 if (AutoSizeAxes != Axes.None)
                     Invalidate(Invalidation.RequiredParentSizeToFit, InvalidationSource.Child);
 
@@ -560,6 +639,8 @@ namespace osu.Framework.Graphics.Containers
 
             internalChildren.Clear();
             aliveInternalChildren.Clear();
+            allChildrenStaticAndAlive = false;
+            MarkSubTreeDirty(true, true);
             RequestsNonPositionalInputSubTree = RequestsNonPositionalInput;
             RequestsPositionalInputSubTree = RequestsPositionalInput;
 
@@ -607,6 +688,7 @@ namespace osu.Framework.Graphics.Containers
             }
 
             internalChildren.Add(drawable);
+            allChildrenStaticAndAlive = false;
 
             if (AutoSizeAxes != Axes.None)
                 Invalidate(Invalidation.RequiredParentSizeToFit, InvalidationSource.Child);
@@ -655,7 +737,10 @@ namespace osu.Framework.Graphics.Containers
 
             internalChildren.Add(child);
             if (aliveIndex >= 0) // re-add if it used to be in aliveInternalChildren
+            {
                 aliveInternalChildren.Add(child);
+                MarkSubTreeDirty(false, true);
+            }
 
             ChildDepthChanged?.Invoke(child);
         }
@@ -672,6 +757,7 @@ namespace osu.Framework.Graphics.Containers
 
             internalChildren.Sort();
             aliveInternalChildren.Sort();
+            MarkSubTreeDirty(false, true);
         }
 
         #endregion
@@ -719,25 +805,38 @@ namespace osu.Framework.Graphics.Containers
         /// <para>Note that this does NOT check the load state of this <see cref="CompositeDrawable"/> to check if it can hold any alive children.</para>
         /// </summary>
         /// <returns>Whether any child's alive state has changed.</returns>
-        protected virtual bool CheckChildrenLife()
+        protected virtual bool CheckChildrenLife() => checkChildrenLifeFast();
+
+        private bool checkChildrenLifeFast()
         {
             int count = internalChildren.Count;
 
             if (count == 0)
                 return false;
 
+            if (allChildrenStaticAndAlive)
+            {
+                FrameStatistics.Add(StatisticsCounterType.CCL, count);
+                return false;
+            }
+
             bool anyAliveChanged = false;
+            bool staticAndAlive = true;
 
             for (int i = 0; i < internalChildren.Count; i++)
             {
-                var state = checkChildLife(internalChildren[i]);
+                Drawable child = internalChildren[i];
+                var state = checkChildLife(child);
 
                 anyAliveChanged |= state.HasFlagFast(ChildLifeStateChange.MadeAlive) || state.HasFlagFast(ChildLifeStateChange.MadeDead);
 
                 if (state.HasFlagFast(ChildLifeStateChange.Removed))
                     i--;
+                else
+                    staticAndAlive &= child.IsAlive && child.LoadState >= LoadState.Loaded && child.IsStaticInfiniteLifetime;
             }
 
+            allChildrenStaticAndAlive = staticAndAlive;
             FrameStatistics.Add(StatisticsCounterType.CCL, internalChildren.Count);
 
             return anyAliveChanged;
@@ -831,6 +930,7 @@ namespace osu.Framework.Graphics.Containers
 
             // Notify ourselves that a child has become alive.
             Invalidate(Invalidation.Presence, InvalidationSource.Child);
+            MarkSubTreeDirty(true, true);
         }
 
         /// <summary>
@@ -865,6 +965,7 @@ namespace osu.Framework.Graphics.Containers
 
             // Notify ourselves that a child has died.
             Invalidate(Invalidation.Presence, InvalidationSource.Child);
+            MarkSubTreeDirty(true, true);
 
             return removed;
         }
@@ -920,29 +1021,41 @@ namespace osu.Framework.Graphics.Containers
             // We update our children's life even if we are invisible.
             // Note, that this does not propagate down and may need
             // generalization in the future.
-            UpdateChildrenLife();
+            if ((TypeFlags & DrawableTypeFlags.CustomUpdateChildrenLife) != 0)
+                UpdateChildrenLife();
+            else if (LoadState >= LoadState.Ready)
+            {
+                if ((TypeFlags & DrawableTypeFlags.CustomCheckChildrenLife) != 0)
+                    CheckChildrenLife();
+                else if (internalChildren.Count > 0)
+                    checkChildrenLifeFast();
+            }
 
             // If we are not present then there is never a reason to check
             // for children, as they should never affect our present status.
             if (!IsPresent || !RequiresChildrenUpdate) return false;
 
-            UpdateAfterChildrenLife();
+            if ((TypeFlags & DrawableTypeFlags.CustomUpdateAfterChildrenLife) != 0)
+                UpdateAfterChildrenLife();
 
-            if (TypePerformanceMonitor.Active)
+            if (aliveInternalChildren.Count > 0)
             {
-                for (int i = 0; i < aliveInternalChildren.Count; ++i)
+                if (TypePerformanceMonitor.Active)
                 {
-                    Drawable c = aliveInternalChildren[i];
+                    for (int i = 0; i < aliveInternalChildren.Count; ++i)
+                    {
+                        Drawable c = aliveInternalChildren[i];
 
-                    TypePerformanceMonitor.BeginCollecting(c);
-                    updateChild(c);
-                    TypePerformanceMonitor.EndCollecting(c);
+                        TypePerformanceMonitor.BeginCollecting(c);
+                        updateChild(c);
+                        TypePerformanceMonitor.EndCollecting(c);
+                    }
                 }
-            }
-            else
-            {
-                for (int i = 0; i < aliveInternalChildren.Count; ++i)
-                    updateChild(aliveInternalChildren[i]);
+                else
+                {
+                    for (int i = 0; i < aliveInternalChildren.Count; ++i)
+                        updateChild(aliveInternalChildren[i]);
+                }
             }
 
             if (schedulerAfterChildren != null)
@@ -952,10 +1065,15 @@ namespace osu.Framework.Graphics.Containers
                     FrameStatistics.Add(StatisticsCounterType.ScheduleInvk, amountScheduledTasks);
             }
 
-            UpdateAfterChildren();
+            if ((TypeFlags & DrawableTypeFlags.CustomUpdateAfterChildren) != 0)
+                UpdateAfterChildren();
 
-            updateChildrenSizeDependencies();
-            UpdateAfterAutoSize();
+            if (!childrenSizeDependencies.IsValid)
+                updateChildrenSizeDependencies();
+
+            if ((TypeFlags & DrawableTypeFlags.CustomUpdateAfterAutoSize) != 0)
+                UpdateAfterAutoSize();
+
             return true;
         }
 
@@ -972,6 +1090,9 @@ namespace osu.Framework.Graphics.Containers
         /// <returns>Whether masking calculations have taken place.</returns>
         public override bool UpdateSubTreeMasking()
         {
+            bool hadLastMaskingBounds = hasLastMaskingBounds;
+            RectangleF prevMaskingBounds = lastMaskingBounds;
+
             if (!base.UpdateSubTreeMasking())
                 return false;
 
@@ -980,12 +1101,21 @@ namespace osu.Framework.Graphics.Containers
 
             ReadOnlySpan<Drawable> children = aliveInternalChildren.AsSpan();
             if (children.Length == 0)
+            {
+                maskingSubTreeDirty = false;
+                return true;
+            }
+
+            bool parentBoundsChanged = !hadLastMaskingBounds || prevMaskingBounds != lastMaskingBounds;
+            if (!maskingSubTreeDirty && !HasProxyInSubTree && !HasCustomIsPresentInSubTree && !parentBoundsChanged && childMaskingBoundsBacking.IsValid)
                 return true;
 
             if (RequiresChildrenUpdate)
             {
                 for (int i = 0; i < children.Length; i++)
                     children[i].UpdateSubTreeMasking();
+
+                maskingSubTreeDirty = false;
             }
 
             return true;
@@ -1232,6 +1362,18 @@ namespace osu.Framework.Graphics.Containers
             if (!(node is ICompositeDrawNode cNode))
                 return null;
 
+            int treeBit = 1 << treeIndex;
+
+            if (cNode.Children != null
+                && !forceNewDrawNode
+                && (dirtyDrawNodeMask & treeBit) == 0
+                && !HasProxyInSubTree
+                && !HasCustomIsPresentInSubTree
+                && cNode.AddChildDrawNodes)
+            {
+                return node;
+            }
+
             cNode.Children ??= new List<DrawNode>(aliveInternalChildren.Count);
 
             if (cNode.AddChildDrawNodes)
@@ -1241,6 +1383,9 @@ namespace osu.Framework.Graphics.Containers
 
                 if (j < cNode.Children.Count)
                     cNode.Children.RemoveRange(j, cNode.Children.Count - j);
+
+                if (!forceNewDrawNode)
+                    dirtyDrawNodeMask &= (byte)~treeBit;
             }
 
             return node;

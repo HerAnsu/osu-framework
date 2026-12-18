@@ -64,12 +64,43 @@ namespace osu.Framework.Graphics
         {
             total_count.Value++;
 
+            TypeFlags = getTypeFlags(GetType());
+
             AddLayout(drawInfoBacking);
             AddLayout(drawSizeBacking);
             AddLayout(screenSpaceDrawQuadBacking);
             AddLayout(drawColourInfoBacking);
             AddLayout(requiredParentSizeToFitBacking);
             AddLayout(maskingBacking);
+        }
+
+        internal readonly DrawableTypeFlags TypeFlags;
+
+        private static readonly ConcurrentDictionary<Type, DrawableTypeFlags> type_flags_cache = new ConcurrentDictionary<Type, DrawableTypeFlags>();
+
+        private static DrawableTypeFlags getTypeFlags(Type type) =>
+            type_flags_cache.TryGetValue(type, out var flags) ? flags : cacheTypeFlags(type);
+
+        private static DrawableTypeFlags cacheTypeFlags(Type type)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            DrawableTypeFlags result = DrawableTypeFlags.None;
+
+            if (type.GetMethod(nameof(Update), flags, Type.EmptyTypes)?.DeclaringType != typeof(Drawable))
+                result |= DrawableTypeFlags.CustomUpdate;
+
+            if (type.GetProperty(nameof(ShouldBeAlive), flags)?.GetMethod?.DeclaringType != typeof(Drawable)
+                || type.GetProperty(nameof(LifetimeStart), flags)?.GetMethod?.DeclaringType != typeof(Drawable)
+                || type.GetProperty(nameof(LifetimeEnd), flags)?.GetMethod?.DeclaringType != typeof(Drawable))
+                result |= DrawableTypeFlags.CustomShouldBeAliveOrLifetime;
+
+            if (type.GetProperty(nameof(IsPresent), flags)?.GetMethod?.DeclaringType != typeof(Drawable))
+                result |= DrawableTypeFlags.CustomIsPresent;
+
+            if (typeof(CompositeDrawable).IsAssignableFrom(type))
+                result |= CompositeDrawable.GetCompositeTypeFlags(type);
+
+            return type_flags_cache[type] = result;
         }
 
         private static readonly GlobalStatistic<int> total_count = GlobalStatistics.Get<int>(nameof(Drawable), "Total constructed");
@@ -319,6 +350,7 @@ namespace osu.Framework.Graphics
             // A "parent" source is faked since Child+Self states are always assumed valid if they only access local Drawable states (e.g. Colour but not DrawInfo).
             // Only layout flags are required, as non-layout flags are always propagated by the parent.
             Invalidate(Invalidation.Layout, InvalidationSource.Parent);
+            parent?.MarkSubTreeDirty(true, true);
 
             LoadComplete();
 
@@ -462,6 +494,8 @@ namespace osu.Framework.Graphics
             }
         }
 
+        private bool lastUpdateIsPresent;
+
         /// <summary>
         /// Updates this Drawable and all Drawables further down the scene graph.
         /// Called once every frame.
@@ -471,8 +505,8 @@ namespace osu.Framework.Graphics
         {
             ObjectDisposedException.ThrowIf(IsDisposed, this);
 
-            if (ProcessCustomClock)
-                customClock?.ProcessFrame();
+            if (customClock != null && ProcessCustomClock)
+                customClock.ProcessFrame();
 
             if (loadState < LoadState.Ready)
                 return false;
@@ -484,7 +518,14 @@ namespace osu.Framework.Graphics
 
             UpdateTransforms();
 
-            if (!IsPresent)
+            bool present = IsPresent;
+            if (present != lastUpdateIsPresent)
+            {
+                lastUpdateIsPresent = present;
+                parent?.MarkSubTreeDirty(true, true);
+            }
+
+            if (!present)
                 return true;
 
             if (scheduler != null)
@@ -494,7 +535,9 @@ namespace osu.Framework.Graphics
                     FrameStatistics.Add(StatisticsCounterType.ScheduleInvk, amountScheduledTasks);
             }
 
-            Update();
+            if ((TypeFlags & DrawableTypeFlags.CustomUpdate) != 0)
+                Update();
+
             OnUpdate?.Invoke(this);
             return true;
         }
@@ -514,8 +557,8 @@ namespace osu.Framework.Graphics
             return parent.ChildMaskingBounds;
         }
 
-        private bool hasLastMaskingBounds;
-        private RectangleF lastMaskingBounds;
+        private protected bool hasLastMaskingBounds;
+        private protected RectangleF lastMaskingBounds;
 
         /// <summary>
         /// Updates all masking calculations for this <see cref="Drawable"/>.
@@ -533,7 +576,15 @@ namespace osu.Framework.Graphics
             {
                 lastMaskingBounds = maskingBounds;
                 hasLastMaskingBounds = true;
-                IsMaskedAway = maskingBacking.Value = ComputeIsMaskedAway(maskingBounds);
+
+                bool newMaskedAway = ComputeIsMaskedAway(maskingBounds);
+                if (newMaskedAway != IsMaskedAway)
+                {
+                    IsMaskedAway = newMaskedAway;
+                    parent?.MarkSubTreeDirty(false, true);
+                }
+
+                maskingBacking.Value = newMaskedAway;
             }
 
             return true;
@@ -1487,6 +1538,11 @@ namespace osu.Framework.Graphics
         /// </summary>
         internal event Action<Drawable> LifetimeChanged;
 
+        internal bool IsStaticInfiniteLifetime =>
+            (TypeFlags & DrawableTypeFlags.CustomShouldBeAliveOrLifetime) == 0
+            && lifetimeStart == double.MinValue
+            && lifetimeEnd == double.MaxValue;
+
         /// <summary>
         /// The time at which this drawable becomes valid (and is considered for drawing).
         /// </summary>
@@ -1498,6 +1554,7 @@ namespace osu.Framework.Graphics
                 if (lifetimeStart == value) return;
 
                 lifetimeStart = value;
+                parent?.InvalidateChildrenLife();
                 LifetimeChanged?.Invoke(this);
             }
         }
@@ -1513,6 +1570,7 @@ namespace osu.Framework.Graphics
                 if (lifetimeEnd == value) return;
 
                 lifetimeEnd = value;
+                parent?.InvalidateChildrenLife();
                 LifetimeChanged?.Invoke(this);
             }
         }
@@ -1586,6 +1644,21 @@ namespace osu.Framework.Graphics
                     //this just ensures we have the most recent parent clock.
                     //we may want to consider enforcing that parent.Clock == clock here.
                     UpdateClock(parent.Clock);
+
+                    parent.InvalidateChildrenLife();
+                    parent.MarkSubTreeDirty(true, true);
+
+                    bool hasDynamicProxy = HasProxy || IsProxy;
+                    bool hasCustomPresent = (TypeFlags & DrawableTypeFlags.CustomIsPresent) != 0;
+
+                    if (this is CompositeDrawable comp)
+                    {
+                        hasDynamicProxy |= comp.HasProxyInSubTree;
+                        hasCustomPresent |= comp.HasCustomIsPresentInSubTree;
+                    }
+
+                    if (hasDynamicProxy || hasCustomPresent)
+                        parent.MarkDynamicSubTreeFlags(hasDynamicProxy, hasCustomPresent);
                 }
             }
         }
@@ -1619,7 +1692,9 @@ namespace osu.Framework.Graphics
             if (proxy != null)
                 throw new InvalidOperationException("Multiple proxies are not supported.");
 
-            return proxy = new ProxyDrawable(this);
+            proxy = new ProxyDrawable(this);
+            parent?.MarkDynamicSubTreeFlags(hasProxy: true, hasCustomIsPresent: false);
+            return proxy;
         }
 
         /// <summary>
@@ -1872,6 +1947,12 @@ namespace osu.Framework.Graphics
             // Perform the invalidation.
             if (!invalidationList.Invalidate(source, invalidation))
                 return false;
+
+            bool maskingDirty = (invalidation & (Invalidation.DrawInfo | Invalidation.RequiredParentSizeToFit | Invalidation.Presence)) != 0;
+            bool drawNodeDirty = (invalidation & (Invalidation.DrawNode | Invalidation.DrawInfo | Invalidation.Colour | Invalidation.Presence | Invalidation.DrawSize | Invalidation.MiscGeometry)) != 0;
+
+            if (maskingDirty || drawNodeDirty)
+                ((this as CompositeDrawable) ?? parent)?.MarkSubTreeDirty(maskingDirty, drawNodeDirty);
 
             // A DrawNode invalidation always invalidates.
             bool anyInvalidated = (invalidation & Invalidation.DrawNode) > 0;
@@ -2781,6 +2862,21 @@ namespace osu.Framework.Graphics
         /// Only the layout flags.
         /// </summary>
         Layout = All & ~(DrawNode | Parent)
+    }
+
+    [Flags]
+    internal enum DrawableTypeFlags : ushort
+    {
+        None = 0,
+        CustomUpdate = 1 << 0,
+        CustomShouldBeAliveOrLifetime = 1 << 1,
+        CustomIsPresent = 1 << 2,
+        CustomUpdateChildrenLife = 1 << 3,
+        CustomCheckChildrenLife = 1 << 4,
+        CustomUpdateAfterChildrenLife = 1 << 5,
+        CustomUpdateAfterChildren = 1 << 6,
+        CustomUpdateAfterAutoSize = 1 << 7,
+        CustomCreateDrawNode = 1 << 8,
     }
 
     /// <summary>
