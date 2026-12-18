@@ -19,6 +19,7 @@ using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Webp;
+using SixLabors.ImageSharp.Memory;
 using SixLabors.ImageSharp.PixelFormats;
 using StbiSharp;
 
@@ -84,7 +85,7 @@ namespace osu.Framework.Graphics.Textures
                 return;
             }
 
-            image = Image.Load<Rgba32>(DECODER_OPTIONS, stream);
+            image = Image.Load<Rgba32>(getDecoderOptions(), stream);
             pixelMemory = image.CreateReadOnlyPixelMemory();
         }
 
@@ -92,23 +93,34 @@ namespace osu.Framework.Graphics.Textures
 
         private static bool stbiNotFound;
 
+        private static readonly SixLabors.ImageSharp.Configuration decoder_configuration = new SixLabors.ImageSharp.Configuration(
+            new PngConfigurationModule(),
+            new JpegConfigurationModule(),
+            new GifConfigurationModule(),
+            new BmpConfigurationModule(),
+            new WebpConfigurationModule()
+        );
+
         internal static readonly DecoderOptions DECODER_OPTIONS = new DecoderOptions
         {
-            Configuration = new SixLabors.ImageSharp.Configuration(
-                new PngConfigurationModule(),
-                new JpegConfigurationModule(),
-                new GifConfigurationModule(),
-                new BmpConfigurationModule(),
-                new WebpConfigurationModule()
-            )
+            Configuration = decoder_configuration
         };
+
+        private static DecoderOptions getDecoderOptions()
+        {
+            var defaultAllocator = SixLabors.ImageSharp.Configuration.Default.MemoryAllocator;
+            if (!ReferenceEquals(decoder_configuration.MemoryAllocator, defaultAllocator))
+                decoder_configuration.MemoryAllocator = defaultAllocator;
+
+            return DECODER_OPTIONS;
+        }
 
         internal static Image<TPixel> LoadFromStream<TPixel>(Stream stream) where TPixel : unmanaged, IPixel<TPixel>
         {
             if (loadUsingStbi(stream, out Image<TPixel> loadPixelData))
                 return loadPixelData;
 
-            return Image.Load<TPixel>(DECODER_OPTIONS, stream);
+            return Image.Load<TPixel>(getDecoderOptions(), stream);
         }
 
         private static bool tryLoadStbiImage(Stream stream, [CanBeNull] out StbiImage stbiImage)
@@ -132,19 +144,16 @@ namespace osu.Framework.Graphics.Textures
                 }
 
                 int remaining = (int)(stream.Length - initialPos);
-                byte[] rented = ArrayPool<byte>.Shared.Rent(remaining);
+                if (remaining <= 0)
+                    return false;
 
-                try
+                using (IMemoryOwner<byte> rented = SixLabors.ImageSharp.Configuration.Default.MemoryAllocator.Allocate<byte>(remaining))
                 {
-                    Span<byte> bufferSpan = rented.AsSpan(0, remaining);
+                    Span<byte> bufferSpan = rented.Memory.Span;
                     stream.ReadExactly(bufferSpan);
 
                     stbiImage = Stbi.LoadFromMemory(bufferSpan, 4);
                     return true;
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(rented);
                 }
             }
             catch (Exception e)

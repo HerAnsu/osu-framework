@@ -362,6 +362,7 @@ namespace osu.Framework.Platform
         public void Collect()
         {
             SixLabors.ImageSharp.Configuration.Default.MemoryAllocator.ReleaseRetainedResources();
+            Graphics.Textures.TextureUpload.DECODER_OPTIONS.Configuration.MemoryAllocator.ReleaseRetainedResources();
             GC.Collect();
         }
 
