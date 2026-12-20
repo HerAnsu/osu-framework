@@ -77,13 +77,13 @@ namespace osu.Framework.Timing
                                          && consecutiveImmediateWakeups <= 8;
 
             bool wakeOnInput = isMultiThreadedActive && ThreadSafety.IsInputThread;
-            bool wakeOnSignal = isMultiThreadedActive && (ThreadSafety.IsUpdateThread || ThreadSafety.IsAudioThread);
+            bool wakeOnSignal = isMultiThreadedActive && (ThreadSafety.IsUpdateThread || ThreadSafety.IsAudioThread || ThreadSafety.IsDrawThread);
 
             TimeSlept = sleepAndUpdateCurrent(Math.Max(0, excessFrameTime + accumulatedSleepError), wakeOnInput, wakeOnSignal, out bool wokenEarly);
 
             if (wokenEarly)
             {
-                consecutiveImmediateWakeups = TimeSlept < 0.02 ? consecutiveImmediateWakeups + 1 : 0;
+                consecutiveImmediateWakeups = TimeSlept < 0.02 && ElapsedFrameTime < 0.1 ? consecutiveImmediateWakeups + 1 : 0;
                 // Do not carry positive sleep debt from an input-triggered early wake into subsequent idle frames.
                 accumulatedSleepError = Math.Min(accumulatedSleepError, 0);
             }

@@ -227,7 +227,7 @@ namespace osu.Framework.Platform
             }
             else
             {
-                mainThread.ActiveHz = GameThread.DEFAULT_ACTIVE_HZ;
+                mainThread.ActiveHz = Math.Max(GameThread.DEFAULT_ACTIVE_HZ, maximumUpdateHz);
                 mainThread.InactiveHz = GameThread.DEFAULT_INACTIVE_HZ;
             }
         }

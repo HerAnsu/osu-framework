@@ -203,6 +203,7 @@ namespace osu.Framework.Graphics.Veldrid
                 case GraphicsSurfaceType.Direct3D11:
                     Device = GraphicsDevice.CreateD3D11(options, swapchain);
                     Device.LogD3D11(out maxTextureSize);
+                    applyD3D11LowLatency(Device);
                     break;
 
                 case GraphicsSurfaceType.Metal:
@@ -217,6 +218,55 @@ namespace osu.Framework.Graphics.Veldrid
             Logger.Log($"{nameof(UseStructuredBuffers)}: {UseStructuredBuffers}");
 
             MaxTextureSize = maxTextureSize;
+        }
+
+        /// <summary>
+        /// Caps the DXGI device frame latency queue to 1 frame.
+        /// Veldrid skips <c>IDXGISwapChain2::SetMaximumFrameLatency(1)</c> when <c>AllowTearing</c> is enabled,
+        /// so enforcing this at the <c>IDXGIDevice1</c> level closes that queue-depth gap in fullscreen/borderless tearing modes.
+        /// </summary>
+        private static unsafe void applyD3D11LowLatency(GraphicsDevice device)
+        {
+            if (!OperatingSystem.IsWindows())
+                return;
+
+            try
+            {
+                if (!device.GetD3D11Info(out BackendInfoD3D11 d3d11Info) || d3d11Info.Device == IntPtr.Zero)
+                    return;
+
+                // IID_IDXGIDevice1 = {77db970f-6276-48ba-ba28-070143b4392c}
+                Guid iidDxgiDevice1 = new Guid("77db970f-6276-48ba-ba28-070143b4392c");
+                int queryHr = Marshal.QueryInterface(d3d11Info.Device, in iidDxgiDevice1, out IntPtr dxgiDevice1);
+
+                if (queryHr != 0 || dxgiDevice1 == IntPtr.Zero)
+                {
+                    Logger.Log($"[D3D11] QueryInterface(IDXGIDevice1) failed: 0x{queryHr:X8}");
+                    return;
+                }
+
+                try
+                {
+                    // IDXGIDevice1 vtable: IUnknown (0-2), IDXGIObject (3-6), IDXGIDevice (7-11), SetMaximumFrameLatency (12), GetMaximumFrameLatency (13).
+                    nint* vtable = *(nint**)dxgiDevice1;
+                    var setMaxLatency = (delegate* unmanaged[Stdcall]<IntPtr, uint, int>)vtable[12];
+                    var getMaxLatency = (delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)vtable[13];
+
+                    int setHr = setMaxLatency(dxgiDevice1, 1);
+                    uint actual = 0;
+                    int getHr = getMaxLatency(dxgiDevice1, &actual);
+
+                    Logger.Log($"[D3D11] SetMaximumFrameLatency(1): hr=0x{setHr:X8}, actual={(getHr == 0 ? actual.ToString() : $"err 0x{getHr:X8}")}");
+                }
+                finally
+                {
+                    Marshal.Release(dxgiDevice1);
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Log($"[D3D11] Failed to apply IDXGIDevice1::SetMaximumFrameLatency(1): {e.Message}");
+            }
         }
 
         /// <summary>

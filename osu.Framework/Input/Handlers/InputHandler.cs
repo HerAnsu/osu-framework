@@ -33,6 +33,7 @@ namespace osu.Framework.Input.Handlers
 
         private bool isInitialized;
         private Action urgentInputSignal;
+        private Action urgentPointerMoveSignal;
         private LiveCursorTracker liveCursor;
 
         /// <summary>
@@ -45,6 +46,7 @@ namespace osu.Framework.Input.Handlers
                 throw new InvalidOperationException($"{nameof(Initialize)} was run more than once");
 
             urgentInputSignal = host != null ? host.SignalUrgentInput : null;
+            urgentPointerMoveSignal = host != null ? host.SignalUrgentPointerMove : null;
             liveCursor = host?.LiveCursor;
             isInitialized = true;
             return true;
@@ -70,9 +72,17 @@ namespace osu.Framework.Input.Handlers
             if (liveCursor != null)
             {
                 if (input is MousePositionAbsoluteInput absolute && input is not ISourcedFromTouch)
+                {
                     liveCursor.RecordAbsolute(this, absolute.Position);
+                    if (!isUrgent)
+                        urgentPointerMoveSignal?.Invoke();
+                }
                 else if (input is MousePositionRelativeInput relative)
+                {
                     liveCursor.RecordRelative(this, relative.Delta);
+                    if (!isUrgent)
+                        urgentPointerMoveSignal?.Invoke();
+                }
             }
 
             if (isUrgent)

@@ -488,6 +488,9 @@ namespace osu.Framework.Platform
 
             using (var buffer = drawRoots.GetForWrite())
                 buffer.Object = Root.GenerateDrawNodeSubtree(frameCount, buffer.Index, false);
+
+            if (lowLatencyUnlimitedMode && IsActive.Value && ThreadSafety.ExecutionMode == ExecutionMode.MultiThreaded)
+                DrawThread?.Clock.SignalWake();
         }
 
         private bool didRenderFrame;
@@ -525,6 +528,7 @@ namespace osu.Framework.Platform
                     Renderer.WaitUntilNextFrameReady();
 
                 didRenderFrame = false;
+                DrawThread.Clock.ResetPendingWake();
                 buffer = drawRoots.GetForRead(IsActive.Value ? TripleBuffer<DrawNode>.DEFAULT_READ_TIMEOUT : 0);
             }
 
@@ -1333,10 +1337,30 @@ namespace osu.Framework.Platform
         /// and (more) stutter-free.
         /// </summary>
         private const int maximum_sane_fps = GameThread.DEFAULT_ACTIVE_HZ;
+        private const int maximum_unlimited_fps = 8000;
+        private static readonly long urgent_pointer_move_min_interval_ticks = Math.Max(1, Stopwatch.Frequency / 8000); // 125 µs
+
+        private long lastUrgentPointerMoveTimestamp;
+        private volatile bool lowLatencyUnlimitedMode;
 
         internal readonly LiveCursorTracker LiveCursor = new LiveCursorTracker();
 
         internal void SignalUrgentInput() => UpdateThread?.Clock.SignalWake();
+
+        internal void SignalUrgentPointerMove()
+        {
+            if (!lowLatencyUnlimitedMode || !IsActive.Value || ThreadSafety.ExecutionMode != ExecutionMode.MultiThreaded)
+                return;
+
+            long now = Stopwatch.GetTimestamp();
+            long last = Volatile.Read(ref lastUrgentPointerMoveTimestamp);
+
+            if (now - last < urgent_pointer_move_min_interval_ticks)
+                return;
+
+            if (Interlocked.CompareExchange(ref lastUrgentPointerMoveTimestamp, now, last) == last)
+                UpdateThread?.Clock.SignalWake();
+        }
 
         private void updateFrameSyncMode()
         {
@@ -1390,10 +1414,14 @@ namespace osu.Framework.Platform
                     break;
             }
 
+            bool isUnlimited = frameSyncMode.Value == FrameSync.Unlimited;
+            lowLatencyUnlimitedMode = isUnlimited;
+
             if (!AllowBenchmarkUnlimitedFrames)
             {
-                drawLimiter = Math.Min(maximum_sane_fps, drawLimiter);
-                updateLimiter = Math.Min(maximum_sane_fps, updateLimiter);
+                int fpsCap = isUnlimited ? maximum_unlimited_fps : maximum_sane_fps;
+                drawLimiter = Math.Min(fpsCap, drawLimiter);
+                updateLimiter = Math.Min(fpsCap, updateLimiter);
             }
 
             // Keep update input/cursor polling at >= 1000 Hz when running multi-threaded even under lower Draw caps (e.g. 60 Hz VSync/Limit2x).
